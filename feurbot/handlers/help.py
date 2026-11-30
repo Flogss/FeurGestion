@@ -36,166 +36,123 @@ SECTIONS = {
         "🎮 Jeux",
         ALL,
         "<b>🎮 Jeux</b>\n"
-        "/flocko — ton taux de flocko, nouveau tirage toutes les 12 h\n"
-        "/topflocko — le classement en image (records de tous les temps, jamais remis à zéro)\n"
-        "/roulette — 1 chance sur 6 de prendre 1 minute de mute\n"
-        "/duel <i>@pseudo</i> — l'autre accepte, le perdant est mute 1 minute\n"
-        "/motinterdit — un mot secret par jour : celui qui le dit explose 💥\n"
-        "/feurboard — les plus grosses victimes du feur",
+        "/flocko — ton taux de flocko <i>(toutes les 12 h)</i>\n"
+        "/topflocko — le classement\n"
+        "/roulette — 1 chance sur 6 : <b>1 min de mute</b>\n"
+        "/duel <i>@pseudo</i> — le perdant prend <b>1 min de mute</b>\n"
+        "/motinterdit — le mot secret du jour 💥\n"
+        "/feurboard — les victimes du feur",
     ),
     "fun": (
         "🎉 Fun",
         ALL,
         "<b>🎉 Fun</b>\n"
-        "/blague — une blague nulle (pléonasme)\n"
-        "/couple — le couple du jour · /elu — le boloss du jour\n"
-        "/love <i>@a @b</i> — compatibilité amoureuse (fixe pour la journée, pas de triche)\n"
-        "/qi <i>@pseudo</i> — le QI du jour\n"
-        "/hack <i>@pseudo</i> — piratage (très) faux, en direct\n"
-        "/clash <i>@pseudo</i> — une insulte vieille France\n"
-        "/moqueur — en réponse : répète le message en mOdE mOqUeUr\n"
+        "/blague · /couple · /elu · /quoi\n"
+        "/love <i>@a @b</i> · /qi · /hack · /clash <i>@pseudo</i>\n"
+        "/moqueur — en réponse, en mOdE mOqUeUr\n"
+        "/boule <i>question</i> — la boule magique\n"
         "/pileouface · /de · /dard · /slot · /foot · /basket · /bowling\n"
-        "/boule <i>question</i> — la boule magique, fiabilité douteuse\n"
-        "/quoi — devine.\n\n"
-        "<i>Et je réponds tout seul : quoi → feur, oui → stiti, non → bril, hein → deux / apagnan…</i>",
+        "<i>quoi → <b>feur</b>, oui → stiti, non → bril…</i>",
     ),
     "memoire": (
         "🔖 Mémoire",
         ALL,
-        "<b>🔖 La mémoire du groupe</b>\n"
-        "/citer — en réponse : grave le message dans le livre d'or\n"
-        "/citation — une perle au hasard · <i>/citation @pseudo</i> · <i>/citation 12</i>\n"
-        "/top — les bavards de la semaine (et le fantôme)\n"
-        "/anniv <i>JJ/MM</i> — je te le souhaite à minuit, devant tout le monde\n"
-        "/anniversaires — les prochains à fêter",
+        "<b>🔖 Mémoire</b>\n"
+        "/citer — en réponse : au <b>livre d'or</b>\n"
+        "/citation <i>[@pseudo|n°]</i> — une perle\n"
+        "/top — les bavards de la semaine\n"
+        "/anniv <i>JJ/MM</i> · /anniversaires",
     ),
     "ia": (
         "🖥 IA",
         ALL,
         "<b>🖥 IA</b>\n"
-        "/ia <i>question</i> — pose n'importe quelle question à FeurBot\n"
-        "/ia en réponse à un message — l'IA réagit à ce message\n"
-        "Réponds à un message de l'IA pour continuer la conversation.\n"
-        "📣 Chaque soir à 23 h : le résumé drôle de la journée.\n"
-        "👑 <i>/resume</i> — le publier tout de suite · <i>/resume on|off</i>\n"
-        "👑 <i>/ia on|off</i> — activer / couper",
+        "/ia <i>question</i> — ou en réponse à un message\n"
+        "Réponds à l'IA pour continuer.\n"
+        "📣 Résumé drôle chaque soir à <b>23 h</b>\n"
+        "👑 /resume <i>[on|off]</i> · /ia <i>on|off</i>",
     ),
     "musique": (
         "🎵 Musique",
         ALL,
-        "<b>🎵 Musique</b> — dans <b>n'importe quelle conversation</b>\n"
-        "Tape <code>@feurzizibot</code> puis un titre ou un artiste, <b>sans appuyer sur Entrée</b> : "
-        "les musiques de Deezer s'affichent au fur et à mesure.\n"
-        "Chaque musique a sa pochette. Touche-en une : elle s'envoie avec sa pochette, "
-        "puis se transforme en extrait de 30 s à écouter.\n"
-        "<i>Rien tapé après @feurzizibot ? Je te montre le Top France.</i>",
+        "<b>🎵 Musique</b> — partout\n"
+        "Tape <code>@feurzizibot titre</code> <b>sans Entrée</b>, puis touche une musique : "
+        "extrait de <b>30 s</b> avec sa pochette.",
     ),
     "pratique": (
         "🗣 Pratique",
         ALL,
         "<b>🗣 Pratique</b>\n"
-        "/rules — les règles (lis-les, vraiment)\n"
-        "/notes — les notes du groupe · <i>#nom</i> pour en afficher une\n"
-        "/afk <i>[raison]</i> — t'absenter (ou écris « brb »)\n"
-        "/report — en réponse : prévenir les admins (ou écris @admin)\n"
-        "/warns — ton casier judiciaire\n"
-        "/mods — l'équipe de modération\n"
-        "/id · /ping",
+        "/rules · /notes · /mods · /warns · /id · /ping\n"
+        "/afk <i>[raison]</i> — t'absenter <i>(ou « brb »)</i>\n"
+        "/report — en réponse : prévenir les admins",
     ),
     "moderation": (
         "⛔️ Modération",
         STAFF,
-        "<b>⛔️ Modération</b> — en réponse à un message, ou avec <i>@pseudo</i> / ID\n"
-        "/ban <i>[durée] [raison]</i> — bannir (sans durée = définitif)\n"
-        "/deban — débannir\n"
-        "/mute <i>[durée] [raison]</i> — rendre muet (sans durée = définitif)\n"
-        "/demute — rendre la parole\n"
-        "/kick <i>[raison]</i> — expulser (il peut revenir avec un lien)\n\n"
-        "Durées : <code>30s</code> <code>10m</code> <code>1h</code> <code>1d</code>/<code>1j</code> <code>1w</code>, "
-        "combinables : <code>1h30m</code>.\n"
-        "Au ban / mute, ta commande et le message visé disparaissent, et un bouton « ◀️ Annuler » apparaît.\n"
-        "<i>Ex : /mute @pseudo 1h a dit « quoi » sans prévenir</i>",
+        "<b>⛔️ Modération</b> — en réponse, ou <i>@pseudo</i> / ID\n"
+        "/ban · /mute <i>[durée] [raison]</i> — sans durée : <b>définitif</b>\n"
+        "/deban · /demute · /kick <i>[raison]</i>\n"
+        "Durées : <code>30s</code> <code>10m</code> <code>1h</code> <code>1j</code> <code>1w</code> · <code>1h30m</code>",
     ),
     "warns": (
         "⚠️ Warns",
         STAFF,
-        "<b>⚠️ Warns</b> — en réponse, ou avec <i>@pseudo</i> / ID\n"
-        "/warn <i>[raison]</i> — avertir (bouton « 🗑 Retirer »)\n"
-        "/unwarn — retirer le dernier · /resetwarns — tout effacer\n"
-        "/warns — voir les warns (tout le monde peut)\n"
-        "👑 /warnlimit <i>3</i> — warns avant la sanction · 👑 /warnaction <i>mute|ban|kick</i>\n"
-        "<i>À la limite, la sanction tombe toute seule (mute = 24 h) et le compteur repart à zéro.</i>",
+        "<b>⚠️ Warns</b> — en réponse, ou <i>@pseudo</i> / ID\n"
+        "/warn <i>[raison]</i> · /unwarn · /resetwarns · /warns\n"
+        "👑 /warnlimit <i>3</i> · /warnaction <i>mute|ban|kick</i>\n"
+        "<i>À la limite : <b>sanction automatique</b>.</i>",
     ),
     "outils": (
         "🔎 Infos & outils",
         STAFF,
-        "<b>🔎 Infos et outils</b>\n"
-        "/info <i>[@pseudo|ID]</i> — fiche : sanctions, warns, historique des pseudos\n"
+        "<b>🔎 Outils</b>\n"
+        "/info <i>[@pseudo|ID]</i> — la fiche\n"
         "/logs <i>[nombre]</i> — dernières sanctions\n"
-        "/purge — en réponse : efface tout jusqu'à ta commande\n"
-        "/del — en réponse : supprime le message\n"
-        "/pin <i>[silence]</i> · /unpin — épingler / désépingler\n"
-        "/delcitation <i>12</i> — retirer une citation du livre d'or",
+        "/purge · /del — en réponse : effacer\n"
+        "/pin <i>[silence]</i> · /unpin · /delcitation <i>n°</i>",
     ),
     "notes": (
         "✏️ Notes & filtres",
         ADMIN,
-        "<b>✏️ Notes, filtres et règles</b>\n"
-        "/save <i>nom texte</i> — créer une note (ou en réponse à un message / média)\n"
-        "/clear <i>nom</i> — supprimer une note\n"
-        "/filter <i>mot réponse</i> — je réponds tout seul quand quelqu'un écrit le mot "
-        "(<i>\"plusieurs mots\"</i> entre guillemets)\n"
-        "/filters — la liste · /stop <i>mot</i> — supprimer\n"
-        "/setrules <i>texte</i> — définir les règles\n"
+        "<b>✏️ Notes et filtres</b>\n"
+        "/save <i>nom texte</i> · /clear <i>nom</i>\n"
+        "/filter <i>mot réponse</i> · /filters · /stop <i>mot</i>\n"
+        "/setrules <i>texte</i>\n"
         "Variables : <code>{mention}</code> <code>{name}</code> <code>{username}</code> <code>{id}</code> "
         "<code>{chat}</code> <code>{count}</code>",
     ),
     "bienvenue": (
         "✨ Bienvenue",
         ADMIN,
-        "<b>✨ Bienvenue</b> — une variante au hasard à chaque arrivée\n"
-        "/welcome — état et aperçu\n"
-        "<i>/welcome list</i> — les variantes · <i>/welcome add texte</i> — en ajouter une · "
-        "<i>/welcome del 3</i> — en retirer une\n"
-        "<i>/welcome texte</i> — tout remplacer par un seul texte\n"
-        "Photo / GIF / vidéo avec la légende <i>/welcome</i> (ou en réponse à un média) — ajoute le média\n"
-        "<i>/welcome nomedia</i> · <i>/welcome on|off</i> · <i>/welcome reset</i>\n"
-        "Variables : <code>{mention}</code> <code>{name}</code> <code>{username}</code> <code>{count}</code> "
-        "<code>{chat}</code>",
+        "<b>✨ Bienvenue</b> — une variante au hasard\n"
+        "/welcome — aperçu · <i>list · add · del n° · on|off · reset</i>\n"
+        "Média : photo ou GIF avec la légende <i>/welcome</i> · <i>/welcome nomedia</i>\n"
+        "<i>Relié au site : textes et boutons dans <b>son admin</b>.</i>",
     ),
     "verrous": (
         "🔒 Verrous",
         ADMIN,
-        "<b>🔒 Verrous</b> — /lock <i>type</i> · /unlock <i>type</i> · /locks\n"
-        "<code>liens</code> — je supprime les liens et pubs (PUB = MUTE, tout ça)\n"
-        "<code>transferts</code> — je supprime les messages transférés\n"
-        "<code>medias</code> · <code>stickers</code> · <code>sondages</code> · <code>apercus</code> — coupe ces droits\n"
-        "<code>tout</code> — groupe en lecture seule\n\n"
-        "/antiflood <i>doux|normal|strict|off</i> — coupe les rafales (8 messages en 6 s en normal) "
-        "et les copier-coller ; mute 1 min, puis 10 min, puis 1 h\n"
-        "<i>Admins et modos ne sont jamais bloqués par les suppressions.</i>",
+        "<b>🔒 Verrous</b> — /lock · /unlock <i>type</i> · /locks\n"
+        "<code>liens</code> · <code>transferts</code> — <b>supprimés</b>\n"
+        "<code>medias</code> · <code>stickers</code> · <code>sondages</code> · <code>apercus</code> · "
+        "<code>tout</code> — droits coupés\n"
+        "/antiflood <i>doux|normal|strict|off</i>",
     ),
     "modos": (
         "🛡 Modos",
         ADMIN,
         "<b>🛡 Modos</b>\n"
-        "/mod <i>@pseudo|ID</i> — nommer modo (ou en réponse) · /unmod — retirer\n"
-        "/mods — voir l'équipe\n\n"
-        "Un modo peut : ban, mute, kick, warn, déban, démute, purge, del, pin, /info, /logs et les boutons.\n"
-        "Il ne peut pas : configurer le bot, ni sanctionner un autre modo ou un admin.\n"
-        "<i>Ce n'est pas un admin Telegram : avec /lock tout, il ne peut plus écrire non plus.</i>",
+        "/mod <i>@pseudo</i> · /unmod · /mods\n"
+        "Un modo sanctionne et nettoie, mais <b>ne configure rien</b> et ne touche ni aux admins ni aux autres modos.",
     ),
     "reglages": (
         "⚙️ Réglages",
         ADMIN,
-        "<b>⚙️ Réglages</b> — tout se règle avec <i>on</i> / <i>off</i>\n"
-        "/feur — réponses « quoi → feur », réactions 🤡 et titres du feurboard\n"
-        "/jeux — roulette et duels\n"
-        "/motinterdit <i>on|off</i> — le mot interdit du jour (en privé, je te le révèle)\n"
-        "/sangmata — annoncer les changements de pseudo dans le groupe\n"
-        "/warnlimit · /warnaction — la limite de warns\n"
-        "/backup — sauvegarde de la base en privé (une automatique chaque nuit à 4 h)\n"
-        "/restore — en privé, en réponse à un fichier de sauvegarde : remet la base comme avant",
+        "<b>⚙️ Réglages</b> — <i>on</i> / <i>off</i>\n"
+        "/feur · /jeux · /motinterdit · /sangmata\n"
+        "/warnlimit · /warnaction\n"
+        "/backup — sauvegarde en privé <i>(auto à 4 h)</i> · /restore",
     ),
 }
 MUSIC_HELP = SECTIONS["musique"][2]

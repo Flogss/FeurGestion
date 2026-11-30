@@ -144,7 +144,7 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
     log.info("Flood de %s (%s, %s messages) : mute %s", user.id, kind, len(message_ids), duration)
     await bot.send_message(
         message.chat.id,
-        f"💧 {target.mention} : flood → 🤫 {format_duration(duration)}",
+        f"💧 {target.mention} : flood → <b>🤫 {format_duration(duration)}</b>",
         reply_markup=undo_keyboard(action_id),
     )
     await send_log(

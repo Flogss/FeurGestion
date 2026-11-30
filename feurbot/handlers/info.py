@@ -13,7 +13,7 @@ from ..targets import Target, reply_error, resolve_target
 from ..utils import (
     ACTION_LABELS,
     PREFIXES,
-    chunk_lines,
+    expandable,
     format_date,
     format_duration,
     mention,
@@ -115,46 +115,35 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
     last_join = await db.last_action(target.id, "join")
     admins = await _admin_names(db, history)
 
-    lines = [
-        "<b>🙂 Fiche utilisateur</b>",
-        f"Nom : {target.mention}",
-        f"Pseudo : {'@' + escape(target.username) if target.username else 'aucun'}",
-        f"ID : <code>{target.id}</code>",
+    # 4 lignes visibles ; le détail (historique, pseudos) reste replié sous « Afficher plus ».
+    role = "👑 Admin du bot" if target.id in cfg.admin_ids else "🛡 Modo" if await db.is_mod(target.id) else None
+    pseudo = f"@{escape(target.username)}" if target.username else "sans pseudo"
+    summary = [
+        f"<b>🙂 {target.mention}</b> · {pseudo} · <code>{target.id}</code>",
+        " · ".join(part for part in ("🖥 Bot" if is_bot else None, role, status) if part),
+        f"💬 Messages : <b>{row['message_count'] if row else 0}</b> · dernier : {format_date(row['last_seen'], cfg) if row else '—'}",
+        f"⛔️ Bans : <b>{counts.get('ban', 0)}</b> · 🤫 Mutes : <b>{counts.get('mute', 0)}</b> · "
+        f"🚫 Kicks : <b>{counts.get('kick', 0)}</b> · ⚠️ Warns : <b>{warns}</b>",
     ]
-    if is_bot:
-        lines.append("🖥 C'est un bot")
-    if target.id in cfg.admin_ids:
-        lines.append("Rôle : 👑 Admin du bot")
-    elif await db.is_mod(target.id):
-        lines.append("Rôle : 🛡 Modo")
-    lines += [
-        f"Statut : {status}",
-        "",
-        "<b>📊 Activité</b>",
+    details = [
         f"Vu la 1re fois : {format_date(row['first_seen'], cfg) if row else '—'}",
-        f"Dernier message : {format_date(row['last_seen'], cfg) if row else '—'}",
-        f"Messages : {row['message_count'] if row else 0}",
         f"Dernière arrivée : {format_date(last_join['created_at'], cfg) if last_join else '—'}",
-        "",
-        "<b>🛡 Sanctions</b>",
-        f"⛔️ Bans : {counts.get('ban', 0)} · 🤫 Mutes : {counts.get('mute', 0)} · 🚫 Kicks : {counts.get('kick', 0)}",
-        f"⚠️ Warns en cours : {warns} (total reçus : {counts.get('warn', 0)})",
+        f"Warns reçus au total : {counts.get('warn', 0)}",
     ]
     if history:
-        lines += ["", "<b>⌛ Historique</b>"]
-        lines += ["• " + " — ".join(_entry(entry, cfg, admins)) for entry in history]
+        details += ["", "<b>⌛ Historique</b>"]
+        details += ["• " + " — ".join(_entry(entry, cfg, admins)) for entry in history]
     if names:
-        lines += ["", "<b>✏️ Historique des pseudos</b>"]
-        lines += _period_lines(
+        details += ["", "<b>✏️ Historique des pseudos</b>"]
+        details += _period_lines(
             _periods(names, "username"), lambda u: f"@{escape(u)}" if u else "<i>sans pseudo</i>", cfg
         )
         name_periods = _periods(names, "full_name")
         if len(name_periods) > 1:
-            lines += ["", "<b>🚫 Historique des noms</b>"]
-            lines += _period_lines(name_periods, escape, cfg)
+            details += ["", "<b>🚫 Historique des noms</b>"]
+            details += _period_lines(name_periods, escape, cfg)
 
-    for chunk in chunk_lines(lines):
-        await message.reply(chunk)
+    await message.reply("\n".join(summary) + "\n" + expandable(details))
 
 
 @router.message(Command("logs", prefix=PREFIXES, ignore_case=True), IsStaff())
@@ -167,15 +156,13 @@ async def cmd_logs(message: Message, command: CommandObject, db: Database, cfg: 
         return
 
     admins = await _admin_names(db, rows)
-    lines = ["<b>🔖 Dernières sanctions</b>"]
+    lines = []
     for row in rows:
         who = mention(row["user_id"], full_name(row["first_name"], row["last_name"]) if row["first_name"] else str(row["user_id"]))
         entry = _entry(row, cfg, admins)
         entry.insert(2, f"{who} (<code>{row['user_id']}</code>)")
         lines.append("• " + " — ".join(entry))
-
-    for chunk in chunk_lines(lines):
-        await message.reply(chunk)
+    await message.reply(f"<b>🔖 Dernières sanctions</b> · {len(rows)}\n" + expandable(lines))
 
 
 @router.message(Command("sangmata", prefix=PREFIXES, ignore_case=True), IsAdmin())

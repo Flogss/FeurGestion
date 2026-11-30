@@ -51,7 +51,7 @@ async def cmd_feurboard(message: Message, db: Database) -> None:
 def _format_quote(row) -> str:
     said = datetime.fromtimestamp(row["said_at"])
     return (
-        f"🔖 « {escape(row['text'])} »\n"
+        f"🔖 <b>« {escape(row['text'])} »</b>\n"
         f"— {mention(row['user_id'], row['author_name'])}, {MONTHS[said.month - 1]} {said.year} "
         f"<i>(#{row['id']})</i>"
     )

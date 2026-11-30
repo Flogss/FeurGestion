@@ -123,7 +123,7 @@ async def cmd_couple(message: Message, db: Database) -> None:
         await message.reply("🌧 Pas assez de monde actif.")
         return
     a, b = [await _mention_id(db, user_id) for user_id in ids]
-    await message.reply(f"💎 {a} 🔥 {b}")
+    await message.reply(f"💎 <b>Couple du jour</b> : {a} 🔥 {b}")
 
 
 @router.message(Command("elu", "élu", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -135,7 +135,7 @@ async def cmd_elu(message: Message, db: Database) -> None:
         await message.reply("👑 Personne à élire.")
         return
     await message.reply(
-        f"👑 Boloss du jour : {await _mention_id(db, ids[0])}"
+        f"👑 <b>Boloss du jour</b> : {await _mention_id(db, ids[0])}"
     )
 
 
@@ -191,7 +191,7 @@ async def cmd_hack(message: Message, command: CommandObject, bot: Bot, db: Datab
     await asyncio.sleep(HACK_DELAY)
     found = "\n".join(f"• {line}" for line in random.sample(HACK_RESULTS, 2))
     await sent.edit_text(
-        f"✅ {target.mention} piraté\n{found}"
+        f"✅ <b>{target.mention} piraté</b>\n{found}"
     )
 
 

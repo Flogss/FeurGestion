@@ -14,7 +14,7 @@ from ..config import Config
 from ..content import MEDIA_LABELS, extract_media, html_args, render, send_content
 from ..db import Database
 from ..filters import IsAdmin
-from ..utils import PREFIXES, shorten
+from ..utils import PREFIXES, expandable, shorten
 
 router = Router(name="welcome")
 log = logging.getLogger(__name__)
@@ -159,9 +159,8 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
         return
 
     if keyword in ("list", "liste") and len(args.split()) == 1:
-        lines = ["<b>✨ Variantes</b>"]
-        lines += [f"<b>{index}.</b> {escape(shorten(text, 160))}" for index, text in enumerate(conf["texts"], 1)]
-        await message.reply("\n".join(lines))
+        lines = [f"<b>{index}.</b> {escape(shorten(text, 160))}" for index, text in enumerate(conf["texts"], 1)]
+        await message.reply(f"<b>✨ Variantes</b> · {len(lines)}\n" + expandable(lines))
         return
 
     if keyword in ("del", "suppr"):

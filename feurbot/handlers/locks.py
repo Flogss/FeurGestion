@@ -113,13 +113,16 @@ async def cmd_unlock(message: Message, command: CommandObject, bot: Bot, db: Dat
 async def cmd_locks(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     perms = (await bot.get_chat(cfg.chat_id)).permissions or ChatPermissions()
     active = set(await db.get_setting("locks", []))
-    lines = ["<b>🔒 Verrous</b>"]
-    for name, (fields, label) in PERMISSION_LOCKS.items():
-        locked = all(getattr(perms, field) is False for field in fields)
-        lines.append(f"{'🔒' if locked else '🟢'} <code>{name}</code> — {label}")
-    for name, label in DELETE_LOCKS.items():
-        lines.append(f"{'🔒' if name in active else '🟢'} <code>{name}</code> — {label}")
-    await message.reply("\n".join(lines))
+    # Une ligne : actifs d'abord, le reste en vert ; le détail de chaque verrou est dans /aide.
+    states = [(name, all(getattr(perms, field) is False for field in fields)) for name, (fields, _) in PERMISSION_LOCKS.items()]
+    states += [(name, name in active) for name in DELETE_LOCKS]
+    locked = [f"<code>{name}</code>" for name, on in states if on]
+    free = [f"<code>{name}</code>" for name, on in states if not on]
+    await message.reply(
+        "<b>🔒 Verrous</b>\n"
+        + (f"🔒 Actifs : {' · '.join(locked)}\n" if locked else "🟢 Aucun verrou actif\n")
+        + (f"🟢 Libres : {' · '.join(free)}" if free else "")
+    )
 
 
 def has_link(message: Message) -> bool:

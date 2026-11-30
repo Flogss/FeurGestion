@@ -133,17 +133,17 @@ def shorten(text: str | None, size: int = 80) -> str:
     return text if len(text) <= size else text[: size - 1] + "…"
 
 
-def chunk_lines(lines: list[str], limit: int = 4000) -> list[str]:
-    """Regroupe des lignes en messages de moins de `limit` caractères (Telegram : 4096 max)."""
-    chunks, current = [], ""
+def expandable(lines: list[str], limit: int = 3500) -> str:
+    """Détails repliés (« Afficher plus » dans Telegram) : le message reste court dans le chat.
+    Au-delà de `limit` caractères, les dernières lignes sont coupées (une citation ne se découpe pas en plusieurs messages)."""
+    kept, size = [], 0
     for line in lines:
-        if current and len(current) + len(line) + 1 > limit:
-            chunks.append(current)
-            current = ""
-        current = f"{current}\n{line}" if current else line
-    if current:
-        chunks.append(current)
-    return chunks
+        if size + len(line) + 1 > limit:
+            kept.append("…")
+            break
+        kept.append(line)
+        size += len(line) + 1
+    return "<blockquote expandable>" + "\n".join(kept).strip("\n") + "</blockquote>"
 
 
 def mention(user_id: int, name: str) -> str:

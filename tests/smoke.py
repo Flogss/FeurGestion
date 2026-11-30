@@ -346,8 +346,9 @@ async def main():
     await send(VICTIM, "je suis sage")
     await send(ADMIN, ".info @victim")
     fiche = "\n".join(replies())
-    assert "Bans : 1" in fiche and "Mutes : 3" in fiche and "Kicks : 1" in fiche, fiche
-    assert "Messages : 2" in fiche and "pub en masse" in fiche, fiche
+    assert "Bans : <b>1</b>" in fiche and "Mutes : <b>3</b>" in fiche and "Kicks : <b>1</b>" in fiche, fiche
+    assert "Messages : <b>2</b>" in fiche and "pub en masse" in fiche, fiche
+    assert len(replies()) == 1 and fiche.count("\n", 0, fiche.index("<blockquote")) == 4, fiche  # 4 lignes visibles
 
     # .info par ID d'un inconnu, puis sur soi-même
     await send(ADMIN, ".info 222222")
@@ -592,7 +593,8 @@ async def main():
     assert perms.can_send_photos is False and perms.can_send_videos is False and perms.can_send_messages is True
     assert perms.can_send_polls is True, "un verrou a écrasé d'autres droits"
     await send(ADMIN, ".locks")
-    assert "🔒 <code>medias</code>" in replies()[0] and "🔒 <code>liens</code>" in replies()[0]
+    actifs = next(line for line in replies()[0].split("\n") if "Actifs" in line)
+    assert "<code>medias</code>" in actifs and "<code>liens</code>" in actifs, replies()
     await send(ADMIN, ".unlock medias")
     assert session.of(SetChatPermissions)[0].permissions.can_send_photos is True
     await send(ADMIN, ".unlock liens")
@@ -695,7 +697,7 @@ async def main():
     assert "Warn 1/3" in replies()[0]
     await send(MOD, ".resetwarns @victim2")
     await send(MOD, ".info @victim2")
-    assert "Fiche utilisateur" in replies()[0]
+    assert "@victim2" in replies()[0] and "<blockquote expandable>" in replies()[0]
 
     # ... mais pas un admin, ni un autre modo, ni la config
     await send(MOD, ".mute 8925708293 1h")
@@ -724,7 +726,7 @@ async def main():
     await send(VICTIM, ".mods")
     assert "Sans Pseudo" in replies()[0] and "Admins" in replies()[0]
     await send(ADMIN, ".info 555555")
-    assert "Rôle : 🛡 Modo" in replies()[0] and "Nommé modo" in replies()[0]
+    assert "🛡 Modo" in replies()[0] and "Nommé modo" in replies()[0]
 
     # Retrait
     await send(ADMIN, ".unmod 555555")
@@ -1067,7 +1069,7 @@ async def main():
     finally:
         deezer.search, deezer.top_france, deezer.track, deezer.download = real
     await send(RANDOM, "/start musique", chat=RANDOM["id"])
-    assert "@feurzizibot" in replies()[0] and "sans appuyer sur Entrée" in replies()[0]
+    assert "@feurzizibot" in replies()[0] and "sans Entrée" in replies()[0]
 
     # --- Sauvegardes ---
     await send(RANDOM, "/backup")
