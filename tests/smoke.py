@@ -425,7 +425,8 @@ async def main():
 
     # Bienvenue réglée sur le site (faux site, sans réseau) : textes du site, photo gardée, commandes renvoyées au site
     async def fake_site():
-        return {"enabled": True, "texts": ["Coucou <b>{name}</b> du site"]}
+        return {"enabled": True, "texts": ["Coucou <b>{name}</b> du site"],
+                "keyboard": [[{"text": "Le site", "url": "https://site.test", "style": "success"}]]}
     welcome.SITE_URL, welcome.SITE_API_KEY, welcome._fetch_site = "https://site.test", "cle", fake_site
     welcome._site.update(at=float("-inf"), data=None)
     session.calls.clear()
@@ -435,6 +436,8 @@ async def main():
         "new_chat_member": {"status": "member", "user": newbie},
     }))
     assert session.of(SendPhoto)[0].caption == "Coucou <b>Nouveau</b> du site", session.of(SendPhoto)[0].caption
+    button = session.of(SendPhoto)[0].reply_markup.inline_keyboard[0][0]
+    assert (button.text, button.url, button.style) == ("Le site", "https://site.test", "success"), button
     await send(ADMIN, ".welcome off")
     assert "site.test/admin/telegram/chat" in replies()[0] and (await welcome.get_welcome(db))["enabled"]
     welcome.SITE_URL = welcome.SITE_API_KEY = ""

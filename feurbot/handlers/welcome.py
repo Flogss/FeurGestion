@@ -10,7 +10,8 @@ import certifi
 from aiogram import Bot, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message, User
+from aiogram.types import InlineKeyboardMarkup, Message, User
+from pydantic import ValidationError
 
 from ..config import Config
 from ..content import MEDIA_LABELS, extract_media, html_args, render, send_content
@@ -71,7 +72,8 @@ async def _fetch_site() -> dict | None:
         log.warning("Bienvenue du site indisponible : %s", exc)
         return None
     texts = [str(text) for text in data.get("texts") or [] if text]
-    return {"enabled": bool(data.get("enabled")), "texts": texts} if texts else None
+    keyboard = data.get("keyboard") if isinstance(data.get("keyboard"), list) else []
+    return {"enabled": bool(data.get("enabled")), "texts": texts, "keyboard": keyboard} if texts else None
 
 
 async def _site_welcome() -> dict | None:
@@ -95,8 +97,19 @@ async def get_welcome(db: Database) -> dict:
     # Textes et activation viennent du site s'il est relié ; le média reste réglé ici (/welcome en légende).
     site = await _site_welcome()
     if site:
-        conf.update(enabled=site["enabled"], texts=list(site["texts"]))
+        conf.update(enabled=site["enabled"], texts=list(site["texts"]), keyboard=site["keyboard"])
     return conf
+
+
+def _markup(conf: dict) -> InlineKeyboardMarkup | None:
+    """Boutons communs à toutes les variantes (réglés sur le site : texte, lien, couleur, emoji premium)."""
+    if not conf.get("keyboard"):
+        return None
+    try:
+        return InlineKeyboardMarkup.model_validate({"inline_keyboard": conf["keyboard"]})
+    except ValidationError as exc:
+        log.warning("Boutons de bienvenue invalides : %s", exc)
+        return None
 
 
 def pick_text(texts: list[str]) -> str:
@@ -109,12 +122,12 @@ async def greet(user: User, bot: Bot, db: Database, cfg: Config) -> None:
     conf = await get_welcome(db)
     if conf["enabled"]:
         text = await render(pick_text(conf["texts"]), user, bot, cfg)
-        await send_content(bot, cfg.chat_id, text, conf["media_type"], conf["media_id"])
+        await send_content(bot, cfg.chat_id, text, conf["media_type"], conf["media_id"], reply_markup=_markup(conf))
 
 
 async def _preview(message: Message, conf: dict, text: str, bot: Bot, cfg: Config) -> None:
     rendered = await render(text, message.from_user, bot, cfg)
-    await send_content(bot, message.chat.id, rendered, conf["media_type"], conf["media_id"])
+    await send_content(bot, message.chat.id, rendered, conf["media_type"], conf["media_id"], reply_markup=_markup(conf))
 
 
 async def _save_with_preview(message: Message, conf: dict, text: str, bot: Bot, db: Database, cfg: Config) -> bool:
