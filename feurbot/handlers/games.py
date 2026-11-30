@@ -1,4 +1,4 @@
-"""Jeux qui piquent un peu : roulette, duel, mot interdit du jour, et la prison pour voir les dégâts."""
+"""Jeux qui piquent un peu : roulette, duel, mot interdit du jour."""
 
 import logging
 import random
@@ -17,7 +17,7 @@ from ..db import Database, full_name
 from ..filters import IsAdmin, IsMember
 from ..jokes import FORBIDDEN_WORDS, ROULETTE_ARMORED, ROULETTE_DEAD, ROULETTE_SAFE
 from ..targets import Target, reply_error, resolve_target
-from ..utils import ACTION_LABELS, PREFIXES, format_duration, group_admin_ids, mention, on_cooldown
+from ..utils import PREFIXES, group_admin_ids, mention, on_cooldown
 from .moderation import apply_sanction
 
 log = logging.getLogger(__name__)
@@ -145,26 +145,6 @@ async def on_duel(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         lines.append(f"🛡 {loser_tag} est admin : aucun effet")
     await callback.message.edit_text("\n".join(lines), reply_markup=None)
     await callback.answer()
-
-
-# --- Prison ---
-
-
-@router.message(Command("prison", prefix=PREFIXES, ignore_case=True), IsMember())
-async def cmd_prison(message: Message, db: Database) -> None:
-    rows = await db.prisoners()
-    if not rows:
-        await message.reply("🚔 Prison vide.")
-        return
-    now = int(time.time())
-    lines = ["🚔 <b>Prison</b>"]
-    for row in rows:
-        name = full_name(row["first_name"], row["last_name"]) if row["first_name"] else str(row["user_id"])
-        icon = ACTION_LABELS[row["action"]].split()[0]
-        remaining = format_duration(row["until"] - now) if row["until"] else "à vie"
-        reason = f" — {escape(row['reason'])}" if row["reason"] else ""
-        lines.append(f"{icon} {mention(row['user_id'], name)} : {remaining}{reason}")
-    await message.reply("\n".join(lines))
 
 
 # --- Mot interdit du jour ---

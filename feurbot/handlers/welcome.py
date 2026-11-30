@@ -1,18 +1,15 @@
 import logging
-import os
 import random
-import ssl
 import time
 from html import escape
 
-import aiohttp
-import certifi
 from aiogram import Bot, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardMarkup, Message, User
 from pydantic import ValidationError
 
+from .. import site
 from ..config import Config
 from ..content import MEDIA_LABELS, extract_media, html_args, render, send_content
 from ..db import Database
@@ -22,9 +19,7 @@ from ..utils import PREFIXES, shorten
 router = Router(name="welcome")
 log = logging.getLogger(__name__)
 
-# Bienvenue réglée dans l'admin du site FeurBox (Telegram → Bienvenue du chat) quand ces deux variables existent.
-SITE_URL = os.getenv("SITE_URL", "").strip().rstrip("/")
-SITE_API_KEY = os.getenv("SITE_API_KEY", "").strip()
+# Bienvenue réglée dans l'admin du site FeurBox (Telegram → Bienvenue du chat) quand le bot y est relié (site.py).
 _site: dict = {"at": float("-inf"), "data": None}
 
 # Une variante est tirée au hasard à chaque arrivée (jamais deux fois la même d'affilée)
@@ -53,23 +48,13 @@ _last_pick: dict[str, str | None] = {"text": None}
 
 
 def site_managed() -> bool:
-    return bool(SITE_URL and SITE_API_KEY)
+    return site.configured()
 
 
 async def _fetch_site() -> dict | None:
-    """Variantes du site, déjà en HTML Telegram ({mention}… remplacés ici). None si le site ne répond pas."""
-    try:
-        async with aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=5),
-            connector=aiohttp.TCPConnector(ssl=ssl.create_default_context(cafile=certifi.where())),
-        ) as session:
-            async with session.get(f"{SITE_URL}/api/gestion/welcome", headers={"Authorization": f"Bearer {SITE_API_KEY}"}) as response:
-                if response.status != 200:
-                    log.warning("Bienvenue du site : HTTP %s", response.status)
-                    return None
-                data = await response.json(content_type=None)
-    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
-        log.warning("Bienvenue du site indisponible : %s", exc)
+    """Variantes du site, déjà en HTML Telegram ({mention}… remplacés ici), et boutons communs. None si indisponible."""
+    data = await site.get_json("/api/gestion/welcome")
+    if not data:
         return None
     texts = [str(text) for text in data.get("texts") or [] if text]
     keyboard = data.get("keyboard") if isinstance(data.get("keyboard"), list) else []
@@ -149,7 +134,7 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
     if site_managed() and keyword not in ("", "list", "liste", "nomedia"):
         await message.reply(
             "✏️ Les textes de bienvenue se règlent dans l'admin du site : "
-            f"{escape(SITE_URL)}/admin/telegram/chat\n"
+            f"{escape(site.SITE_URL)}/admin/telegram/chat\n"
             "Ici : <code>/welcome</code> (aperçu), <code>/welcome list</code>, un média en légende de "
             "<code>/welcome</code>, <code>/welcome nomedia</code>."
         )

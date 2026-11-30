@@ -40,7 +40,6 @@ SECTIONS = {
         "/topflocko — le classement en image (records de tous les temps, jamais remis à zéro)\n"
         "/roulette — 1 chance sur 6 de prendre 1 minute de mute\n"
         "/duel <i>@pseudo</i> — l'autre accepte, le perdant est mute 1 minute\n"
-        "/prison — qui est mute ou banni en ce moment\n"
         "/motinterdit — un mot secret par jour : celui qui le dit explose 💥\n"
         "/feurboard — les plus grosses victimes du feur",
     ),

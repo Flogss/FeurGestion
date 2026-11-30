@@ -647,27 +647,6 @@ class Database:
         ) as cur:
             return list(await cur.fetchall())
 
-    # --- Prison ---
-
-    async def prisoners(self) -> list[aiosqlite.Row]:
-        """Personnes dont la dernière action est un ban / mute (ou mute de jeu) encore en cours."""
-        now = int(time.time())
-        async with self.conn.execute(
-            """
-            SELECT a.*, u.first_name, u.last_name FROM actions a
-            LEFT JOIN users u ON u.user_id = a.user_id
-            WHERE a.id IN (
-                SELECT MAX(id) FROM actions
-                WHERE action IN ('ban', 'mute', 'jail', 'unban', 'unmute', 'kick')
-                GROUP BY user_id
-            )
-            AND a.action IN ('ban', 'mute', 'jail') AND (a.until IS NULL OR a.until > ?)
-            ORDER BY a.until IS NULL, a.until
-            """,
-            (now,),
-        ) as cur:
-            return list(await cur.fetchall())
-
     # --- Flocko ---
 
     async def get_flocko(self, user_id: int) -> aiosqlite.Row | None:

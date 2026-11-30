@@ -24,7 +24,6 @@ PUBLIC = [
     ("topflocko", "Le classement flocko en image"),
     ("roulette", "1 chance sur 6 d'être mute 1 minute"),
     ("duel", "Défier quelqu'un : le perdant est mute 1 min"),
-    ("prison", "Qui est mute ou banni en ce moment"),
     ("motinterdit", "Le mot interdit du jour (ne le dis pas)"),
     ("feurboard", "Les plus grosses victimes du feur"),
     ("blague", "Une blague nulle"),

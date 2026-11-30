@@ -19,6 +19,7 @@ os.environ.update(BOT_TOKEN="9006812840:TEST", CHAT_ID="3940270802", ADMIN_IDS="
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 from aiogram import Bot  # noqa: E402
+from aiogram.exceptions import TelegramBadRequest  # noqa: E402
 from aiogram.client.default import DefaultBotProperties  # noqa: E402
 from aiogram.client.session.base import BaseSession  # noqa: E402
 from aiogram.methods import (  # noqa: E402
@@ -60,7 +61,7 @@ from feurbot import utils  # noqa: E402
 from feurbot.app import build_dispatcher  # noqa: E402
 from feurbot.config import load_config  # noqa: E402
 from feurbot.db import Database  # noqa: E402
-from feurbot import ai, commands, deezer  # noqa: E402
+from feurbot import ai, commands, deezer, premium, site  # noqa: E402
 from feurbot.handlers import antiflood, fun, games, memory, passive, welcome  # noqa: E402
 from feurbot.handlers import help as help_module  # noqa: E402
 from feurbot.jokes import EIGHTBALL, HACK_STEPS, JOKES, QUOI_ANSWERS, QUIPS, analyze, feur_reply  # noqa: E402
@@ -427,7 +428,7 @@ async def main():
     async def fake_site():
         return {"enabled": True, "texts": ["Coucou <b>{name}</b> du site"],
                 "keyboard": [[{"text": "Le site", "url": "https://site.test", "style": "success"}]]}
-    welcome.SITE_URL, welcome.SITE_API_KEY, welcome._fetch_site = "https://site.test", "cle", fake_site
+    site.SITE_URL, site.SITE_API_KEY, welcome._fetch_site = "https://site.test", "cle", fake_site
     welcome._site.update(at=float("-inf"), data=None)
     session.calls.clear()
     await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
@@ -440,7 +441,7 @@ async def main():
     assert (button.text, button.url, button.style) == ("Le site", "https://site.test", "success"), button
     await send(ADMIN, ".welcome off")
     assert "site.test/admin/telegram/chat" in replies()[0] and (await welcome.get_welcome(db))["enabled"]
-    welcome.SITE_URL = welcome.SITE_API_KEY = ""
+    site.SITE_URL = site.SITE_API_KEY = ""
 
     # Désactivation
     await send(ADMIN, ".welcome off")
@@ -819,10 +820,6 @@ async def main():
     old = duel_data.rsplit(":", 1)[0] + ":1000"
     await click(VICTIM, old)
     assert "expiré" in session.of(EditMessageText)[0].text
-
-    # --- Prison ---
-    await send(VICTIM, "/prison")
-    assert "Prison" in replies()[0] and "🎮" in replies()[0], replies()
 
     # --- Tirages du jour ---
     utils._cooldowns.clear()
@@ -1248,6 +1245,24 @@ async def main():
         assert "Rien à résumer" in replies()[0]
     finally:
         ai.complete = real_complete
+
+    # Emoji premium : tout message HTML converti (sauf le code) ; si Telegram refuse, renvoyé avec les emoji ordinaires
+    session.middleware(premium.PremiumEmojiMiddleware())
+    premium.set_map({"🎉": "777"})
+    await bot.send_message(CHAT, "🎉 Fête <code>🎉</code>")
+    assert session.of(SendMessage)[-1].text == '<tg-emoji emoji-id="777">🎉</tg-emoji> Fête <code>🎉</code>'
+    real_respond = session._respond
+
+    async def refuse_premium(bot_, method):
+        if "tg-emoji" in (getattr(method, "text", None) or ""):
+            raise TelegramBadRequest(method=method, message="Bad Request: custom emoji refusé")
+        return await real_respond(bot_, method)
+
+    session._respond = refuse_premium
+    await bot.send_message(CHAT, "🎉 encore")
+    assert session.of(SendMessage)[-1].text == "🎉 encore"
+    session._respond = real_respond
+    premium.set_map({})
 
     # Tout le HTML envoyé (aide comprise) doit être valide
     for _, _, text in help_module.SECTIONS.values():

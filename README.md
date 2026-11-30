@@ -132,7 +132,6 @@ Actif par défaut en mode `normal`, réglé pour ne jamais gêner une vraie conv
 | `/topflocko` | Classement en image style mème (bulles « quoi ? » / « feur. »), records de tous les temps, jamais remis à zéro ; ⬅️ page suivante, ➡️ page précédente |
 | `/roulette` | 1 chance sur 6 d'être mute 1 minute (les admins Telegram sont immunisés) |
 | `/duel @pseudo` | L'autre accepte avec un bouton, le perdant est mute 1 minute |
-| `/prison` | Qui est mute / banni en ce moment, avec le temps restant |
 | `/motinterdit` | Un mot secret par jour : le premier qui l'écrit explose (1 min de mute). L'admin le voit en privé |
 
 `/jeux on|off` coupe roulette et duels, `/motinterdit on|off` le mot interdit (admins).

@@ -13,6 +13,7 @@ from .commands import sync_commands
 from .config import Config, load_config
 from .db import Database
 from .handlers import backup, events, memory, resume
+from .premium import PremiumEmojiMiddleware
 
 log = logging.getLogger("feurbot")
 
@@ -56,6 +57,8 @@ async def main() -> None:
         session=session,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True),
     )
+    # Emoji premium (catalogue du site) dans tous les messages envoyés
+    bot.session.middleware(PremiumEmojiMiddleware())
     dp = build_dispatcher(cfg, db)
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)
