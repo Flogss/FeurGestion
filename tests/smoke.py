@@ -423,6 +423,22 @@ async def main():
     join = await db.last_action(666666, "join")
     assert join and "Lien TikTok" in join["reason"]
 
+    # Bienvenue réglée sur le site (faux site, sans réseau) : textes du site, photo gardée, commandes renvoyées au site
+    async def fake_site():
+        return {"enabled": True, "texts": ["Coucou <b>{name}</b> du site"]}
+    welcome.SITE_URL, welcome.SITE_API_KEY, welcome._fetch_site = "https://site.test", "cle", fake_site
+    welcome._site.update(at=float("-inf"), data=None)
+    session.calls.clear()
+    await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
+        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": newbie, "date": int(time.time()),
+        "old_chat_member": {"status": "left", "user": newbie},
+        "new_chat_member": {"status": "member", "user": newbie},
+    }))
+    assert session.of(SendPhoto)[0].caption == "Coucou <b>Nouveau</b> du site", session.of(SendPhoto)[0].caption
+    await send(ADMIN, ".welcome off")
+    assert "site.test/admin/telegram/chat" in replies()[0] and (await welcome.get_welcome(db))["enabled"]
+    welcome.SITE_URL = welcome.SITE_API_KEY = ""
+
     # Désactivation
     await send(ADMIN, ".welcome off")
     assert not (await welcome.get_welcome(db))["enabled"]

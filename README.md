@@ -175,6 +175,10 @@ avec le nom et le numéro du membre. 12 variantes au second degré par défaut.
 - Photo / GIF / vidéo avec la légende `/welcome`, ou en réponse à un média — ajoute le média
 - `/welcome nomedia`, `/welcome on` / `/welcome off`, `/welcome reset`
 
+Relié au site FeurBox (`SITE_URL` + `SITE_API_KEY`) : les textes et l'activation se règlent dans l'admin du site
+(Telegram → Bienvenue du chat), relus au plus une fois par minute ; si le site ne répond pas, la dernière version
+reçue continue de servir. Le média se règle toujours ici.
+
 ## Données et sauvegardes
 
 - La base SQLite est sur un volume Railway (`/data`) : elle survit aux déploiements et aux redémarrages.
@@ -221,6 +225,7 @@ Voir [`.env.example`](.env.example).
 | `LOG_CHAT_ID` | Destination des logs (défaut : premier admin en privé, `off` pour couper) |
 | `DB_PATH` | Fichier SQLite (Railway : `/data/feurgestion.db` sur un volume, nom historique gardé) |
 | `TZ` | Fuseau des dates (défaut `Europe/Paris`) |
+| `SITE_URL` / `SITE_API_KEY` | Facultatif : bienvenue réglée dans l'admin du site FeurBox (même clé que `GESTION_API_KEY` du site) |
 
 ## Lancer en local
 

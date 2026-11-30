@@ -1,6 +1,12 @@
+import logging
+import os
 import random
+import ssl
+import time
 from html import escape
 
+import aiohttp
+import certifi
 from aiogram import Bot, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
@@ -13,6 +19,12 @@ from ..filters import IsAdmin
 from ..utils import PREFIXES, shorten
 
 router = Router(name="welcome")
+log = logging.getLogger(__name__)
+
+# Bienvenue réglée dans l'admin du site FeurBox (Telegram → Bienvenue du chat) quand ces deux variables existent.
+SITE_URL = os.getenv("SITE_URL", "").strip().rstrip("/")
+SITE_API_KEY = os.getenv("SITE_API_KEY", "").strip()
+_site: dict = {"at": float("-inf"), "data": None}
 
 # Une variante est tirée au hasard à chaque arrivée (jamais deux fois la même d'affilée)
 DEFAULT_TEXTS = [
@@ -39,6 +51,39 @@ DEFAULT_WELCOME = {"enabled": True, "texts": DEFAULT_TEXTS, "media_type": None, 
 _last_pick: dict[str, str | None] = {"text": None}
 
 
+def site_managed() -> bool:
+    return bool(SITE_URL and SITE_API_KEY)
+
+
+async def _fetch_site() -> dict | None:
+    """Variantes du site, déjà en HTML Telegram ({mention}… remplacés ici). None si le site ne répond pas."""
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=5),
+            connector=aiohttp.TCPConnector(ssl=ssl.create_default_context(cafile=certifi.where())),
+        ) as session:
+            async with session.get(f"{SITE_URL}/api/gestion/welcome", headers={"Authorization": f"Bearer {SITE_API_KEY}"}) as response:
+                if response.status != 200:
+                    log.warning("Bienvenue du site : HTTP %s", response.status)
+                    return None
+                data = await response.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+        log.warning("Bienvenue du site indisponible : %s", exc)
+        return None
+    texts = [str(text) for text in data.get("texts") or [] if text]
+    return {"enabled": bool(data.get("enabled")), "texts": texts} if texts else None
+
+
+async def _site_welcome() -> dict | None:
+    """Relue au plus une fois par minute ; si le site ne répond pas, la dernière version reçue continue de servir."""
+    if not site_managed():
+        return None
+    if time.monotonic() - _site["at"] >= 60:
+        _site["at"] = time.monotonic()
+        _site["data"] = await _fetch_site() or _site["data"]
+    return _site["data"]
+
+
 async def get_welcome(db: Database) -> dict:
     stored = await db.get_setting("welcome", {})
     conf = {**DEFAULT_WELCOME, **stored}
@@ -47,6 +92,10 @@ async def get_welcome(db: Database) -> dict:
         conf["texts"] = list(DEFAULT_TEXTS) + ([old] if old and old != OLD_DEFAULT else [])
     conf.pop("text", None)
     conf["texts"] = list(conf["texts"])
+    # Textes et activation viennent du site s'il est relié ; le média reste réglé ici (/welcome en légende).
+    site = await _site_welcome()
+    if site:
+        conf.update(enabled=site["enabled"], texts=list(site["texts"]))
     return conf
 
 
@@ -83,6 +132,15 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
     conf = await get_welcome(db)
     args = (command.args or "").strip()
     keyword = args.split()[0].lower() if args else ""
+
+    if site_managed() and keyword not in ("", "list", "liste", "nomedia"):
+        await message.reply(
+            "✏️ Les textes de bienvenue se règlent dans l'admin du site : "
+            f"{escape(SITE_URL)}/admin/telegram/chat\n"
+            "Ici : <code>/welcome</code> (aperçu), <code>/welcome list</code>, un média en légende de "
+            "<code>/welcome</code>, <code>/welcome nomedia</code>."
+        )
+        return
 
     if keyword in ("on", "off") and len(args.split()) == 1:
         conf["enabled"] = keyword == "on"
