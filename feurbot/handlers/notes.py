@@ -77,7 +77,7 @@ async def cmd_save(message: Message, command: CommandObject, db: Database) -> No
         await message.reply("❌ Note vide.")
         return
     await db.save_snippet("note", name, text, media_type, file_id, message.from_user.id)
-    await message.reply(f"📝 <code>#{escape(name)}</code> enregistrée")
+    await message.reply(f"✏️ <code>#{escape(name)}</code> enregistrée")
 
 
 @router.message(Command("get", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -94,10 +94,10 @@ async def cmd_get(message: Message, command: CommandObject, bot: Bot, db: Databa
 async def cmd_notes(message: Message, db: Database) -> None:
     rows = await db.list_snippets("note")
     if not rows:
-        await message.reply("📭 Aucune note.")
+        await message.reply("✉️ Aucune note.")
         return
     names = " ".join(f"<code>#{escape(row['name'])}</code>" for row in rows)
-    await message.reply(f"<b>📒 Notes</b>\n{names}")
+    await message.reply(f"<b>🔖 Notes</b>\n{names}")
 
 
 @router.message(Command("clear", "delnote", prefix=PREFIXES, ignore_case=True), IsAdmin())
@@ -129,10 +129,10 @@ async def cmd_filter(message: Message, command: CommandObject, db: Database) -> 
 async def cmd_filters(message: Message, db: Database) -> None:
     rows = await db.list_snippets("filter")
     if not rows:
-        await message.reply("📭 Aucun filtre.")
+        await message.reply("✉️ Aucun filtre.")
         return
     names = "\n".join(f"• <code>{escape(row['name'])}</code>" for row in rows)
-    await message.reply(f"<b>🎯 Filtres</b>\n{names}")
+    await message.reply(f"<b>🎮 Filtres</b>\n{names}")
 
 
 @router.message(Command("stop", "delfilter", prefix=PREFIXES, ignore_case=True), IsAdmin())
@@ -159,13 +159,13 @@ async def cmd_setrules(message: Message, bot: Bot, db: Database, cfg: Config) ->
         await message.reply(f"❌ Telegram : {escape(exc.message)}")
         return
     await db.save_snippet(*RULES, text, media_type, file_id, message.from_user.id)
-    await message.reply("✅ Règles enregistrées ☝️")
+    await message.reply("✅ Règles enregistrées 🔼")
 
 
 @router.message(Command("rules", "regles", "règles", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_rules(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     row = await db.get_snippet(*RULES)
     if row is None:
-        await message.reply("📜 Pas de règles.")
+        await message.reply("🔖 Pas de règles.")
         return
     await send_snippet(message, row, bot, cfg)

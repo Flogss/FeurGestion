@@ -31,11 +31,11 @@ PERMISSION_LOCKS = {
     "medias": (
         ["can_send_photos", "can_send_videos", "can_send_audios", "can_send_documents",
          "can_send_voice_notes", "can_send_video_notes"],
-        "🖼 photos, vidéos, vocaux, fichiers",
+        "📎 photos, vidéos, vocaux, fichiers",
     ),
-    "stickers": (["can_send_other_messages"], "🃏 stickers, GIFs et jeux"),
+    "stickers": (["can_send_other_messages"], "🤡 stickers, GIFs et jeux"),
     "sondages": (["can_send_polls"], "📊 sondages"),
-    "apercus": (["can_add_web_page_previews"], "🪟 aperçus de liens"),
+    "apercus": (["can_add_web_page_previews"], "🖥 aperçus de liens"),
 }
 # Verrous gérés par le bot : il supprime les messages des non-admins
 DELETE_LOCKS = {
@@ -96,7 +96,7 @@ async def _toggle(message: Message, command: CommandObject, locked: bool, bot: B
             f"🔒 {label}"
         )
     else:
-        await message.reply(f"🔓 {label}")
+        await message.reply(f"🟢 {label}")
 
 
 @router.message(Command("lock", "verrou", prefix=PREFIXES, ignore_case=True), IsAdmin())
@@ -113,12 +113,12 @@ async def cmd_unlock(message: Message, command: CommandObject, bot: Bot, db: Dat
 async def cmd_locks(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     perms = (await bot.get_chat(cfg.chat_id)).permissions or ChatPermissions()
     active = set(await db.get_setting("locks", []))
-    lines = ["<b>🔐 Verrous</b>"]
+    lines = ["<b>🔒 Verrous</b>"]
     for name, (fields, label) in PERMISSION_LOCKS.items():
         locked = all(getattr(perms, field) is False for field in fields)
-        lines.append(f"{'🔒' if locked else '🔓'} <code>{name}</code> — {label}")
+        lines.append(f"{'🔒' if locked else '🟢'} <code>{name}</code> — {label}")
     for name, label in DELETE_LOCKS.items():
-        lines.append(f"{'🔒' if name in active else '🔓'} <code>{name}</code> — {label}")
+        lines.append(f"{'🔒' if name in active else '🟢'} <code>{name}</code> — {label}")
     await message.reply("\n".join(lines))
 
 

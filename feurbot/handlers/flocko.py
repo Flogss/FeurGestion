@@ -46,11 +46,11 @@ async def cmd_flocko(message: Message, db: Database) -> None:
     now = int(time.time())
     if row and now - row["last_at"] < ROLL_EVERY:
         remaining = format_duration(ROLL_EVERY - (now - row["last_at"]))
-        await message.reply(f"🧪 <b>{row['last']} %</b> · ⏳ {remaining}")
+        await message.reply(f"💡 <b>{row['last']} %</b> · ⏳ {remaining}")
         return
     value = random.randint(0, 100)
     await db.save_flocko(user_id, value)
-    await message.reply(f"🧪 <b>{value} %</b>")
+    await message.reply(f"💡 <b>{value} %</b>")
 
 
 async def _avatar(bot: Bot, user_id: int) -> bytes | None:
@@ -77,7 +77,7 @@ def _keyboard(page: int, pages: int) -> InlineKeyboardMarkup | None:
     buttons = []
     if page < pages:
         buttons.append(InlineKeyboardButton(text="⬅️ Suivant", callback_data=f"flocko:{page + 1}"))
-    buttons.append(InlineKeyboardButton(text=f"📄 {page}/{pages}", callback_data="flocko:noop"))
+    buttons.append(InlineKeyboardButton(text=f"📎 {page}/{pages}", callback_data="flocko:noop"))
     if page > 1:
         buttons.append(InlineKeyboardButton(text="Précédent ➡️", callback_data=f"flocko:{page - 1}"))
     return InlineKeyboardMarkup(inline_keyboard=[buttons])

@@ -11,7 +11,7 @@ from .db import Database, full_name
 from .utils import mention
 
 
-# Erreur spéciale : @pseudo jamais vu. Pas de message, juste une réaction 🤷 sur la commande.
+# Erreur spéciale : @pseudo jamais vu. Pas de message, juste une réaction ❓ sur la commande.
 UNKNOWN_USER = "unknown-user"
 
 

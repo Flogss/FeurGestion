@@ -17,18 +17,18 @@ log = logging.getLogger(__name__)
 PREFIXES = ".!/"
 
 ACTION_LABELS = {
-    "ban": "🔨 Ban",
-    "unban": "♻️ Déban",
-    "mute": "🔇 Mute",
+    "ban": "⛔️ Ban",
+    "unban": "🔄 Déban",
+    "mute": "🤫 Mute",
     "unmute": "🔊 Démute",
-    "kick": "👢 Kick",
+    "kick": "🚫 Kick",
     "warn": "⚠️ Warn",
-    "unwarn": "🧽 Warn retiré",
+    "unwarn": "🗑 Warn retiré",
     "jail": "🎮 Mute de jeu",
     "mod": "🛡 Nommé modo",
-    "unmod": "🪖 Plus modo",
-    "join": "📥 Arrivée",
-    "leave": "📤 Départ",
+    "unmod": "🛡 Plus modo",
+    "join": "⬇️ Arrivée",
+    "leave": "🔼 Départ",
 }
 
 _cooldowns: dict[str, float] = {}

@@ -1,8 +1,9 @@
 """Emoji premium dans tous les messages du bot.
 
 Chaque emoji ordinaire qui a un équivalent dans le catalogue du site (Admin → Emoji premium) part en <tg-emoji>,
-dans le texte et les légendes en HTML (pas dans le code, les liens ni les boutons). Table relue au plus une fois par
-heure ; si Telegram refuse le message converti, il repart aussitôt avec les emoji ordinaires.
+dans le texte et les légendes en HTML (pas dans le code ni les liens). Boutons : l'emoji du début devient leur icône
+premium (seul emplacement permis par Telegram). Table relue au plus une fois par heure ; si Telegram refuse le
+message converti, il repart aussitôt avec les emoji ordinaires.
 """
 
 import asyncio
@@ -16,6 +17,7 @@ from aiogram.client.session.middlewares.base import BaseRequestMiddleware, NextR
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import TelegramMethod
 from aiogram.methods.base import TelegramType
+from aiogram.types import InlineKeyboardMarkup
 
 from . import site
 
@@ -84,7 +86,30 @@ def _maybe_refresh() -> None:
     _state["task"] = asyncio.get_running_loop().create_task(_refresh())
 
 
+def _premium_buttons(markup: InlineKeyboardMarkup) -> InlineKeyboardMarkup | None:
+    """« 🎉 Texte » → icône premium 🎉 + « Texte ». None si aucun bouton ne change."""
+    pattern = _state["pattern"]
+    if not pattern:
+        return None
+    changed = False
+    rows = []
+    for row in markup.inline_keyboard:
+        new_row = []
+        for button in row:
+            match = pattern.match(button.text)
+            rest = button.text[match.end():].strip() if match else ""
+            if match and rest and not button.icon_custom_emoji_id:
+                emoji_id = _state["map"][match.group(0).replace(VS16, "")]
+                new_row.append(button.model_copy(update={"text": rest, "icon_custom_emoji_id": emoji_id}))
+                changed = True
+            else:
+                new_row.append(button)
+        rows.append(new_row)
+    return InlineKeyboardMarkup(inline_keyboard=rows) if changed else None
+
+
 def _converted(bot: Bot, method: TelegramMethod) -> TelegramMethod | None:
+    update: dict = {}
     for field, entities in (("text", "entities"), ("caption", "caption_entities")):
         value = getattr(method, field, None)
         if not isinstance(value, str) or getattr(method, entities, None):
@@ -92,11 +117,17 @@ def _converted(bot: Bot, method: TelegramMethod) -> TelegramMethod | None:
         mode = getattr(method, "parse_mode", None)
         if isinstance(mode, Default):
             mode = bot.default[mode.name]
-        if mode != "HTML":
-            return None
-        new, count = convert(value)
-        return method.model_copy(update={field: new}) if count else None
-    return None
+        if mode == "HTML":
+            new, count = convert(value)
+            if count:
+                update[field] = new
+        break
+    markup = getattr(method, "reply_markup", None)
+    if isinstance(markup, InlineKeyboardMarkup):
+        buttons = _premium_buttons(markup)
+        if buttons:
+            update["reply_markup"] = buttons
+    return method.model_copy(update=update) if update else None
 
 
 class PremiumEmojiMiddleware(BaseRequestMiddleware):

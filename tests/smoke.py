@@ -20,6 +20,7 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 from aiogram import Bot  # noqa: E402
 from aiogram.exceptions import TelegramBadRequest  # noqa: E402
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup  # noqa: E402
 from aiogram.client.default import DefaultBotProperties  # noqa: E402
 from aiogram.client.session.base import BaseSession  # noqa: E402
 from aiogram.methods import (  # noqa: E402
@@ -317,7 +318,7 @@ async def main():
     cmd = await send(ADMIN, ".MUTE @victim")
     assert session.of(RestrictChatMember)[0].until_date is None
     assert session.of(DeleteMessages)[0].message_ids == [cmd["message_id"]]
-    assert any("définitif" in t and "📝" not in t for t in replies())
+    assert any("définitif" in t and "✏️" not in t for t in replies())
     await send(ADMIN, "!kick @victim relou")
     assert session.of(BanChatMember) and session.of(UnbanChatMember)
     assert not any(c.reply_markup for c in session.of(SendMessage)), "pas de bouton Annuler sur un kick"
@@ -360,7 +361,7 @@ async def main():
     deleted = session.of(DeleteMessages)
     assert deleted and deleted[0].message_ids == [cmd["message_id"], pub["message_id"]], deleted
     assert session.calls.index(session.of(ForwardMessage)[0]) < session.calls.index(deleted[0]), "preuve après suppression"
-    assert any("définitif" in t and "📝" not in t for t in replies())
+    assert any("définitif" in t and "✏️" not in t for t in replies())
     data = undo_button()
     await click(RANDOM, data)
     assert session.of(AnswerCallbackQuery)[0].show_alert and not session.of(UnbanChatMember), "un non-admin a annulé"
@@ -493,7 +494,7 @@ async def main():
                 if type(c).__name__.startswith("Send") or isinstance(c, EditMessageText)]
 
     # --- quoi -> feur ---
-    assert feur_reply("c'est quoi ???") is not None and feur_reply("QUOIII 😂") is not None
+    assert feur_reply("c'est quoi ???") is not None and feur_reply("QUOIII 🤡") is not None
     assert feur_reply("bonjour") is None and feur_reply("") is None
     utils._cooldowns.clear()
     await send(RANDOM, "tu fais quoi ?")
@@ -529,12 +530,12 @@ async def main():
     await send(ADMIN, ".warnlimit 2")
     await send(ADMIN, ".warnaction ban")
     await send(ADMIN, ".warn @victim2 encore")
-    assert session.of(BanChatMember) and "🟥" in replies()[0], replies()
+    assert session.of(BanChatMember) and "🔴" in replies()[0], replies()
     assert not await db.user_warns(VICTIM["id"]), "compteur pas remis à zéro"
     session.status[VICTIM["id"]] = "member"
     await send(ADMIN, ".warn @victim2 test")
     await send(ADMIN, ".unwarn @victim2")
-    assert replies()[0].startswith("🧽") and not await db.user_warns(VICTIM["id"])
+    assert replies()[0].startswith("🗑") and not await db.user_warns(VICTIM["id"])
     await send(ADMIN, ".warnlimit 3")
     await send(ADMIN, ".warnaction mute")
 
@@ -608,7 +609,7 @@ async def main():
     await send(RANDOM, "t'es là ?", reply_to=nouser_msg)
     assert any("est AFK depuis" in t and "dodo" in t for t in replies()), replies()
     await send(NOUSER, "me revoilà")
-    assert any(t.startswith("👋 Re") for t in replies()) and not await db.get_afk(NOUSER["id"])
+    assert any(t.startswith("✨ Re") for t in replies()) and not await db.get_afk(NOUSER["id"])
     await send(RANDOM, "brb je mange")
     assert (await db.get_afk(RANDOM["id"]))["reason"] == "je mange"
     await send(RANDOM, "fini")
@@ -636,11 +637,11 @@ async def main():
     # --- Fun ---
     utils._cooldowns.clear()
     await send(RANDOM, ".blague")
-    assert replies()[0].removeprefix("😂 ") in JOKES
+    assert replies()[0].removeprefix("🤡 ") in JOKES
     await send(NOUSER, ".de")
     assert session.of(SendDice)[0].emoji == "🎲"
     await send(VICTIM, ".boule je vais être admin ?")
-    assert replies()[0].removeprefix("🎱 ") in EIGHTBALL
+    assert replies()[0].removeprefix("🎮 ") in EIGHTBALL
     await send(VICTIM, ".blague")
     assert not replies(), "anti-spam des commandes fun"
 
@@ -738,7 +739,7 @@ async def main():
     utils._cooldowns.clear()
 
     # --- Les petits malins du feur ---
-    assert analyze("quoi (pas de feur)").answer == "Bien essayé. Feur. 😏"
+    assert analyze("quoi (pas de feur)").answer == "Bien essayé. Feur. 🤫"
     assert analyze("ok feur").answer.startswith("Tu fais mon travail")
     assert analyze("mdr t'es nul").reaction == "🤣"
     assert analyze("hein").answer in ("deux", "apagnan", None)
@@ -755,7 +756,7 @@ async def main():
     # --- Toutes les commandes marchent avec / (et @nom_du_bot) ---
     utils._cooldowns.clear()
     await send(NOUSER, "/blague@feurzizibot")
-    assert replies()[0].removeprefix("😂 ") in JOKES
+    assert replies()[0].removeprefix("🤡 ") in JOKES
 
     # --- Mot interdit du jour ---
     await db.set_setting("motinterdit_on", True)
@@ -825,7 +826,7 @@ async def main():
     utils._cooldowns.clear()
     await send(VICTIM, "/couple")
     first_couple = replies()[0]
-    assert "❤️" in first_couple
+    assert "🔥" in first_couple
     utils._cooldowns.clear()
     await send(NOUSER, "/couple")
     assert replies()[0] == first_couple, "le couple doit rester le même toute la journée"
@@ -840,7 +841,7 @@ async def main():
     assert "%" in love and replies()[0] == love, "le score d'amour doit être fixe pour la journée"
     utils._cooldowns.clear()
     await send(VICTIM, "/qi")
-    assert replies()[0].startswith("🧠")
+    assert replies()[0].startswith("💡")
 
     # --- Hack, clash, moqueur ---
     await send(VICTIM, f"/hack {RANDOM['id']}")
@@ -892,7 +893,7 @@ async def main():
 
     # --- Flocko ---
     await send(VICTIM, "/flocko")
-    assert replies()[0].startswith("🧪") and replies()[0].endswith("%</b>")
+    assert replies()[0].startswith("💡") and replies()[0].endswith("%</b>")
     first = await db.get_flocko(VICTIM["id"])
     await send(VICTIM, ".flocko")
     assert "⏳" in replies()[0]
@@ -1237,7 +1238,7 @@ async def main():
         assert not sent_to_ai, "un membre a lancé le résumé"
         await send(ADMIN, "/resume")
         summary = [c for c in session.of(SendMessage) if c.chat_id == CHAT][-1].text
-        assert summary.startswith("📰 <b>Le résumé du jour</b>") and "<b>Victime</b>" in summary
+        assert summary.startswith("📣 <b>Le résumé du jour</b>") and "<b>Victime</b>" in summary
         transcript = sent_to_ai[-1][-1]["content"]
         assert "Victime: " in transcript and "pâtes" in transcript
         assert not await db.chat_lines(), "les messages résumés doivent être effacés"
@@ -1251,6 +1252,10 @@ async def main():
     premium.set_map({"🎉": "777"})
     await bot.send_message(CHAT, "🎉 Fête <code>🎉</code>")
     assert session.of(SendMessage)[-1].text == '<tg-emoji emoji-id="777">🎉</tg-emoji> Fête <code>🎉</code>'
+    await bot.send_message(CHAT, "Boutons", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🎉 Fête", callback_data="x"), InlineKeyboardButton(text="🎉", callback_data="y")]]))
+    first, alone = session.of(SendMessage)[-1].reply_markup.inline_keyboard[0]
+    assert (first.text, first.icon_custom_emoji_id) == ("Fête", "777") and (alone.text, alone.icon_custom_emoji_id) == ("🎉", None)
     real_respond = session._respond
 
     async def refuse_premium(bot_, method):

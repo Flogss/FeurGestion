@@ -144,13 +144,13 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
     log.info("Flood de %s (%s, %s messages) : mute %s", user.id, kind, len(message_ids), duration)
     await bot.send_message(
         message.chat.id,
-        f"🌊 {target.mention} : flood → 🔇 {format_duration(duration)}",
+        f"💧 {target.mention} : flood → 🤫 {format_duration(duration)}",
         reply_markup=undo_keyboard(action_id),
     )
     await send_log(
         bot,
         cfg,
-        f"#FLOOD #id{user.id}\n👤 {target.label}\n🌊 {kind} · {len(message_ids)} messages effacés\n"
+        f"#FLOOD #id{user.id}\n🙂 {target.label}\n💧 {kind} · {len(message_ids)} messages effacés\n"
         f"⏱ {format_duration(duration)} (jusqu'au {format_date(until, cfg)})",
     )
 
@@ -160,7 +160,7 @@ async def cmd_antiflood(message: Message, command: CommandObject, db: Database) 
     arg = (command.args or "").strip().lower()
     if arg in (*MODES, "off"):
         await db.set_setting("antiflood", arg)
-        await message.reply("🌊 Anti-flood désactivé" if arg == "off" else f"🌊 Anti-flood : <b>{arg}</b>")
+        await message.reply("💧 Anti-flood désactivé" if arg == "off" else f"💧 Anti-flood : <b>{arg}</b>")
         return
     mode = await get_mode(db)
     if mode in MODES:
@@ -168,4 +168,4 @@ async def cmd_antiflood(message: Message, command: CommandObject, db: Database) 
         state = f"<b>{escape(mode)}</b> — {max_messages} messages en {window} s, ou {max_repeats} fois le même"
     else:
         state = "<b>désactivé</b>"
-    await message.reply(f"🌊 Anti-flood : {state}\n<code>/antiflood doux|normal|strict|off</code>")
+    await message.reply(f"💧 Anti-flood : {state}\n<code>/antiflood doux|normal|strict|off</code>")

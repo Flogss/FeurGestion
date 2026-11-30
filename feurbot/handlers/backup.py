@@ -27,7 +27,7 @@ REQUIRED_TABLES = {"users", "actions", "settings"}
 
 
 def _summary(stats: dict[str, int]) -> str:
-    return f"👤 {stats['users']} · ⚖️ {stats['actions']} · ⚠️ {stats['warns']} · 🧪 {stats['flocko']} · 📜 {stats['quotes']}"
+    return f"🙂 {stats['users']} · 🛡 {stats['actions']} · ⚠️ {stats['warns']} · 💡 {stats['flocko']} · 🔖 {stats['quotes']}"
 
 
 async def send_backup(bot: Bot, db: Database, cfg: Config, chat_id: int, silent: bool) -> None:
@@ -36,7 +36,7 @@ async def send_backup(bot: Bot, db: Database, cfg: Config, chat_id: int, silent:
         await db.snapshot(path)
         data = await asyncio.to_thread(lambda: open(path, "rb").read())
     name = f"feurbot-{datetime.now(cfg.tz):%Y-%m-%d-%Hh%M}.db"
-    caption = f"💾 {name}\n{_summary(await db.stats())}"
+    caption = f"🔖 {name}\n{_summary(await db.stats())}"
     await bot.send_document(chat_id, BufferedInputFile(data, name), caption=caption, disable_notification=silent)
 
 
@@ -63,7 +63,7 @@ async def cmd_backup(message: Message, bot: Bot, db: Database, cfg: Config) -> N
         await message.reply("❌ Envoie-moi /start en privé d'abord.")
         return
     if message.chat.type != ChatType.PRIVATE:
-        await message.reply("💾 Envoyée en privé")
+        await message.reply("🔖 Envoyée en privé")
 
 
 def _is_backup(path: str) -> bool:

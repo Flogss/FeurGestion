@@ -31,13 +31,13 @@ def describe_status(member, cfg: Config) -> str:
     if status == ChatMemberStatus.MEMBER:
         return "✅ Membre"
     if status == ChatMemberStatus.LEFT:
-        return "🚪 Pas dans le groupe"
+        return "🏠 Pas dans le groupe"
 
     until = member.until_date
     end = " définitivement" if until is None or until.timestamp() <= 0 else f" jusqu'au {format_date(until, cfg)}"
     if status == ChatMemberStatus.KICKED:
-        return f"🔨 Banni{end}"
-    text = ("🔇 Mute" if not member.can_send_messages else "⚠️ Restreint") + end
+        return f"⛔️ Banni{end}"
+    text = ("🤫 Mute" if not member.can_send_messages else "⚠️ Restreint") + end
     if not member.is_member:
         text += " (pas dans le groupe)"
     return text
@@ -116,13 +116,13 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
     admins = await _admin_names(db, history)
 
     lines = [
-        "<b>👤 Fiche utilisateur</b>",
+        "<b>🙂 Fiche utilisateur</b>",
         f"Nom : {target.mention}",
         f"Pseudo : {'@' + escape(target.username) if target.username else 'aucun'}",
         f"ID : <code>{target.id}</code>",
     ]
     if is_bot:
-        lines.append("🤖 C'est un bot")
+        lines.append("🖥 C'est un bot")
     if target.id in cfg.admin_ids:
         lines.append("Rôle : 👑 Admin du bot")
     elif await db.is_mod(target.id):
@@ -136,21 +136,21 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
         f"Messages : {row['message_count'] if row else 0}",
         f"Dernière arrivée : {format_date(last_join['created_at'], cfg) if last_join else '—'}",
         "",
-        "<b>⚖️ Sanctions</b>",
-        f"🔨 Bans : {counts.get('ban', 0)} · 🔇 Mutes : {counts.get('mute', 0)} · 👢 Kicks : {counts.get('kick', 0)}",
+        "<b>🛡 Sanctions</b>",
+        f"⛔️ Bans : {counts.get('ban', 0)} · 🤫 Mutes : {counts.get('mute', 0)} · 🚫 Kicks : {counts.get('kick', 0)}",
         f"⚠️ Warns en cours : {warns} (total reçus : {counts.get('warn', 0)})",
     ]
     if history:
-        lines += ["", "<b>🕓 Historique</b>"]
+        lines += ["", "<b>⌛ Historique</b>"]
         lines += ["• " + " — ".join(_entry(entry, cfg, admins)) for entry in history]
     if names:
-        lines += ["", "<b>📝 Historique des pseudos</b>"]
+        lines += ["", "<b>✏️ Historique des pseudos</b>"]
         lines += _period_lines(
             _periods(names, "username"), lambda u: f"@{escape(u)}" if u else "<i>sans pseudo</i>", cfg
         )
         name_periods = _periods(names, "full_name")
         if len(name_periods) > 1:
-            lines += ["", "<b>📛 Historique des noms</b>"]
+            lines += ["", "<b>🚫 Historique des noms</b>"]
             lines += _period_lines(name_periods, escape, cfg)
 
     for chunk in chunk_lines(lines):
@@ -163,11 +163,11 @@ async def cmd_logs(message: Message, command: CommandObject, db: Database, cfg: 
     limit = max(1, min(int(arg), 100)) if arg.isdigit() else 15
     rows = await db.recent_sanctions(limit)
     if not rows:
-        await message.reply("📭 Aucune sanction.")
+        await message.reply("✉️ Aucune sanction.")
         return
 
     admins = await _admin_names(db, rows)
-    lines = ["<b>📜 Dernières sanctions</b>"]
+    lines = ["<b>🔖 Dernières sanctions</b>"]
     for row in rows:
         who = mention(row["user_id"], full_name(row["first_name"], row["last_name"]) if row["first_name"] else str(row["user_id"]))
         entry = _entry(row, cfg, admins)
@@ -184,10 +184,10 @@ async def cmd_sangmata(message: Message, command: CommandObject, db: Database) -
     if arg in ("on", "off"):
         await db.set_setting("sangmata", arg == "on")
         await message.reply(
-            "🕵️ Annonces de pseudo activées" if arg == "on" else "🙈 Annonces de pseudo désactivées"
+            "🔍 Annonces de pseudo activées" if arg == "on" else "🤫 Annonces de pseudo désactivées"
         )
         return
     state = "activées ✅" if await db.get_setting("sangmata", False) else "désactivées ⛔️"
     await message.reply(
-        f"🕵️ Annonces de pseudo : {state}"
+        f"🔍 Annonces de pseudo : {state}"
     )

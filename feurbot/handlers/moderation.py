@@ -55,7 +55,7 @@ UNDO = {"ban": "unban", "mute": "unmute"}
 
 def undo_keyboard(action_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="↩️ Annuler", callback_data=f"undo:{action_id}")]]
+        inline_keyboard=[[InlineKeyboardButton(text="◀️ Annuler", callback_data=f"undo:{action_id}")]]
     )
 
 
@@ -63,10 +63,10 @@ async def check_target(
     action: str, target: Target, admin_id: int, bot: Bot, cfg: Config, db: Database
 ) -> str | None:
     if target.id == bot.id:
-        return "🙃 Me sanctionner, moi ? Jamais."
+        return "🙂 Me sanctionner, moi ? Jamais."
     if action in PUNISHMENTS:
         if target.id == admin_id:
-            return "🙃 Te sanctionner toi-même ?"
+            return "🙂 Te sanctionner toi-même ?"
         if target.id in cfg.admin_ids:
             return "❌ C'est un admin du bot."
         if admin_id not in cfg.admin_ids and await db.is_mod(target.id):
@@ -153,12 +153,12 @@ async def cmd_sanction(message: Message, command: CommandObject, bot: Bot, db: D
     headline = f"<b>{ACTION_LABELS[action]}</b>"
     if action in TIMED:
         headline += f" · {format_duration(duration)}"
-    details = [f"👤 {target.label}"]
+    details = [f"🙂 {target.label}"]
     if action in TIMED:
         end = f" (jusqu'au {format_date(until, cfg)})" if until else ""
         details.append(f"⏱ {format_duration(duration)}{end}")
     if reason:
-        details.append(f"📝 {escape(reason)}")
+        details.append(f"✏️ {escape(reason)}")
 
     in_group = message.chat.type != ChatType.PRIVATE
     reply = message.reply_to_message if in_group else None
@@ -172,8 +172,8 @@ async def cmd_sanction(message: Message, command: CommandObject, bot: Bot, db: D
     log_lines = [
         f"#{action.upper()} #id{target.id}",
         *details,
-        f"👮 Par : {Target.from_user(admin).label}",
-        f"🕒 {format_date(time.time(), cfg)}",
+        f"🛡 Par : {Target.from_user(admin).label}",
+        f"⌛ {format_date(time.time(), cfg)}",
     ]
     if in_group and not clean_up:
         log_lines.append(f"🔗 {message_link(cfg.chat_id, message.message_id)}")
@@ -183,7 +183,7 @@ async def cmd_sanction(message: Message, command: CommandObject, bot: Bot, db: D
 
     lines = [f"{headline} — {target.mention}"]
     if reason:
-        lines.append(f"📝 {escape(reason)}")
+        lines.append(f"✏️ {escape(reason)}")
     text = "\n".join(lines) + f"\n<i>{quip(action)}</i>"
     markup = undo_keyboard(action_id) if action in UNDO else None
     if to_delete:
@@ -219,7 +219,7 @@ async def on_undo(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
     log.info("%s #%s annulé par %s", row["action"], row["id"], admin.id)
     await callback.answer("✅ Annulé")
 
-    note = f"↩️ Annulé par {Target.from_user(admin).mention}"
+    note = f"◀️ Annulé par {Target.from_user(admin).mention}"
     if isinstance(callback.message, Message):
         await callback.message.edit_text(f"{callback.message.html_text}\n\n{note}", reply_markup=None)
 
@@ -230,7 +230,7 @@ async def on_undo(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         cfg,
         f"#{undo.upper()} #id{target.id}\n"
         f"<b>{ACTION_LABELS[undo]}</b> (annulation du {row['action']} du {format_date(row['created_at'], cfg)})\n"
-        f"👤 {target.label}\n"
-        f"👮 Par : {Target.from_user(admin).label}\n"
-        f"🕒 {format_date(time.time(), cfg)}",
+        f"🙂 {target.label}\n"
+        f"🛡 Par : {Target.from_user(admin).label}\n"
+        f"⌛ {format_date(time.time(), cfg)}",
     )

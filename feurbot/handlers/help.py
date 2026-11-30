@@ -60,9 +60,9 @@ SECTIONS = {
         "<i>Et je réponds tout seul : quoi → feur, oui → stiti, non → bril, hein → deux / apagnan…</i>",
     ),
     "memoire": (
-        "📜 Mémoire",
+        "🔖 Mémoire",
         ALL,
-        "<b>📜 La mémoire du groupe</b>\n"
+        "<b>🔖 La mémoire du groupe</b>\n"
         "/citer — en réponse : grave le message dans le livre d'or\n"
         "/citation — une perle au hasard · <i>/citation @pseudo</i> · <i>/citation 12</i>\n"
         "/top — les bavards de la semaine (et le fantôme)\n"
@@ -70,13 +70,13 @@ SECTIONS = {
         "/anniversaires — les prochains à fêter",
     ),
     "ia": (
-        "🤖 IA",
+        "🖥 IA",
         ALL,
-        "<b>🤖 IA</b>\n"
+        "<b>🖥 IA</b>\n"
         "/ia <i>question</i> — pose n'importe quelle question à FeurBot\n"
         "/ia en réponse à un message — l'IA réagit à ce message\n"
         "Réponds à un message de l'IA pour continuer la conversation.\n"
-        "📰 Chaque soir à 23 h : le résumé drôle de la journée.\n"
+        "📣 Chaque soir à 23 h : le résumé drôle de la journée.\n"
         "👑 <i>/resume</i> — le publier tout de suite · <i>/resume on|off</i>\n"
         "👑 <i>/ia on|off</i> — activer / couper",
     ),
@@ -91,9 +91,9 @@ SECTIONS = {
         "<i>Rien tapé après @feurzizibot ? Je te montre le Top France.</i>",
     ),
     "pratique": (
-        "🙋 Pratique",
+        "🗣 Pratique",
         ALL,
-        "<b>🙋 Pratique</b>\n"
+        "<b>🗣 Pratique</b>\n"
         "/rules — les règles (lis-les, vraiment)\n"
         "/notes — les notes du groupe · <i>#nom</i> pour en afficher une\n"
         "/afk <i>[raison]</i> — t'absenter (ou écris « brb »)\n"
@@ -103,9 +103,9 @@ SECTIONS = {
         "/id · /ping",
     ),
     "moderation": (
-        "🔨 Modération",
+        "⛔️ Modération",
         STAFF,
-        "<b>🔨 Modération</b> — en réponse à un message, ou avec <i>@pseudo</i> / ID\n"
+        "<b>⛔️ Modération</b> — en réponse à un message, ou avec <i>@pseudo</i> / ID\n"
         "/ban <i>[durée] [raison]</i> — bannir (sans durée = définitif)\n"
         "/deban — débannir\n"
         "/mute <i>[durée] [raison]</i> — rendre muet (sans durée = définitif)\n"
@@ -113,14 +113,14 @@ SECTIONS = {
         "/kick <i>[raison]</i> — expulser (il peut revenir avec un lien)\n\n"
         "Durées : <code>30s</code> <code>10m</code> <code>1h</code> <code>1d</code>/<code>1j</code> <code>1w</code>, "
         "combinables : <code>1h30m</code>.\n"
-        "Au ban / mute, ta commande et le message visé disparaissent, et un bouton « ↩️ Annuler » apparaît.\n"
+        "Au ban / mute, ta commande et le message visé disparaissent, et un bouton « ◀️ Annuler » apparaît.\n"
         "<i>Ex : /mute @pseudo 1h a dit « quoi » sans prévenir</i>",
     ),
     "warns": (
         "⚠️ Warns",
         STAFF,
         "<b>⚠️ Warns</b> — en réponse, ou avec <i>@pseudo</i> / ID\n"
-        "/warn <i>[raison]</i> — avertir (bouton « 🧽 Retirer »)\n"
+        "/warn <i>[raison]</i> — avertir (bouton « 🗑 Retirer »)\n"
         "/unwarn — retirer le dernier · /resetwarns — tout effacer\n"
         "/warns — voir les warns (tout le monde peut)\n"
         "👑 /warnlimit <i>3</i> — warns avant la sanction · 👑 /warnaction <i>mute|ban|kick</i>\n"
@@ -138,9 +138,9 @@ SECTIONS = {
         "/delcitation <i>12</i> — retirer une citation du livre d'or",
     ),
     "notes": (
-        "📝 Notes & filtres",
+        "✏️ Notes & filtres",
         ADMIN,
-        "<b>📝 Notes, filtres et règles</b>\n"
+        "<b>✏️ Notes, filtres et règles</b>\n"
         "/save <i>nom texte</i> — créer une note (ou en réponse à un message / média)\n"
         "/clear <i>nom</i> — supprimer une note\n"
         "/filter <i>mot réponse</i> — je réponds tout seul quand quelqu'un écrit le mot "
@@ -151,9 +151,9 @@ SECTIONS = {
         "<code>{chat}</code> <code>{count}</code>",
     ),
     "bienvenue": (
-        "👋 Bienvenue",
+        "✨ Bienvenue",
         ADMIN,
-        "<b>👋 Bienvenue</b> — une variante au hasard à chaque arrivée\n"
+        "<b>✨ Bienvenue</b> — une variante au hasard à chaque arrivée\n"
         "/welcome — état et aperçu\n"
         "<i>/welcome list</i> — les variantes · <i>/welcome add texte</i> — en ajouter une · "
         "<i>/welcome del 3</i> — en retirer une\n"
@@ -200,7 +200,7 @@ SECTIONS = {
 }
 MUSIC_HELP = SECTIONS["musique"][2]
 AUDIENCES = {ALL: (ALL,), STAFF: (ALL, STAFF), ADMIN: (ALL, STAFF, ADMIN)}
-ROLES = {ALL: "👤 membre", STAFF: "🛡 modo", ADMIN: "👑 admin du bot"}
+ROLES = {ALL: "🙂 membre", STAFF: "🛡 modo", ADMIN: "👑 admin du bot"}
 
 
 async def _role(user_id: int, cfg: Config, db: Database) -> str:
@@ -214,7 +214,7 @@ def _visible(role: str) -> list[str]:
 
 
 def _menu(role: str) -> tuple[str, InlineKeyboardMarkup]:
-    text = f"<b>🤖 FeurBot</b> · {ROLES[role]}"
+    text = f"<b>🖥 FeurBot</b> · {ROLES[role]}"
     if role != ALL:
         text += " · 👑 = admins"
     buttons = [InlineKeyboardButton(text=SECTIONS[key][0], callback_data=f"help:{key}") for key in _visible(role)]
@@ -260,7 +260,7 @@ async def cmd_help(message: Message, command: CommandObject, cfg: Config, db: Da
     if lines:
         await message.reply(f"🔎 <b>Aide pour /{escape(wanted)}</b>\n" + "\n".join(lines))
     else:
-        await message.reply(f"🤷 /{escape(wanted)} inconnue.")
+        await message.reply(f"❓ /{escape(wanted)} inconnue.")
 
 
 @router.callback_query(F.data.startswith("help:"))

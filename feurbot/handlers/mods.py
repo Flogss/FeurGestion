@@ -32,7 +32,7 @@ async def cmd_mod(message: Message, command: CommandObject, bot: Bot, db: Databa
     if target is None:
         return
     if target.id == bot.id:
-        await message.reply("🙃 Non.")
+        await message.reply("🙂 Non.")
         return
     if target.id in cfg.admin_ids:
         await message.reply(f"👑 {target.mention} est déjà admin.")
@@ -50,8 +50,8 @@ async def cmd_mod(message: Message, command: CommandObject, bot: Bot, db: Databa
     await send_log(
         bot,
         cfg,
-        f"#MOD #id{target.id}\n<b>🛡 Nouveau modo</b>\n👤 {target.label}\n"
-        f"👮 Par : {Target.from_user(message.from_user).label}\n🕒 {format_date(time.time(), cfg)}",
+        f"#MOD #id{target.id}\n<b>🛡 Nouveau modo</b>\n🙂 {target.label}\n"
+        f"🛡 Par : {Target.from_user(message.from_user).label}\n⌛ {format_date(time.time(), cfg)}",
     )
 
 
@@ -68,13 +68,13 @@ async def cmd_unmod(message: Message, command: CommandObject, bot: Bot, db: Data
     await set_mod_commands(bot, cfg, target.id, False)
     log.info("%s n'est plus modo (par %s)", target.id, message.from_user.id)
     await message.reply(
-        f"🪖 {target.mention} n'est plus modo"
+        f"🛡 {target.mention} n'est plus modo"
     )
     await send_log(
         bot,
         cfg,
-        f"#UNMOD #id{target.id}\n<b>🪖 Plus modo</b>\n👤 {target.label}\n"
-        f"👮 Par : {Target.from_user(message.from_user).label}\n🕒 {format_date(time.time(), cfg)}",
+        f"#UNMOD #id{target.id}\n<b>🛡 Plus modo</b>\n🙂 {target.label}\n"
+        f"🛡 Par : {Target.from_user(message.from_user).label}\n⌛ {format_date(time.time(), cfg)}",
     )
 
 

@@ -29,7 +29,7 @@ async def get_warn_conf(db: Database) -> dict:
 
 def _remove_keyboard(warn_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="🧽 Retirer le warn", callback_data=f"unwarn:{warn_id}")]]
+        inline_keyboard=[[InlineKeyboardButton(text="🗑 Retirer le warn", callback_data=f"unwarn:{warn_id}")]]
     )
 
 
@@ -57,10 +57,10 @@ async def cmd_warn(message: Message, command: CommandObject, bot: Bot, db: Datab
 
     lines = [f"<b>⚠️ Warn {count}/{conf['limit']}</b> — {target.mention}"]
     if reason:
-        lines.append(f"📝 {escape(reason)}")
+        lines.append(f"✏️ {escape(reason)}")
     log_lines = [
-        f"#WARN #id{target.id}", f"👤 {target.label}", *lines[1:],
-        f"🔢 {count}/{conf['limit']}", f"👮 Par : {Target.from_user(admin).label}",
+        f"#WARN #id{target.id}", f"🙂 {target.label}", *lines[1:],
+        f"#⃣ {count}/{conf['limit']}", f"🛡 Par : {Target.from_user(admin).label}",
     ]
 
     if count < conf["limit"]:
@@ -83,7 +83,7 @@ async def cmd_warn(message: Message, command: CommandObject, bot: Bot, db: Datab
     await db.clear_warns(target.id)
 
     label = ACTION_LABELS[action] + (f" {format_duration(duration)}" if duration else "")
-    lines[0] = f"<b>🟥 Warn {count}/{conf['limit']} → {label}</b> — {target.mention}"
+    lines[0] = f"<b>🔴 Warn {count}/{conf['limit']} → {label}</b> — {target.mention}"
     lines.append(f"<i>{quip('warn_limit')}</i>")
     await message.reply("\n".join(lines))
     await send_log(bot, cfg, "\n".join(log_lines) + f"\n➡️ {label} automatique")
@@ -102,7 +102,7 @@ async def cmd_unwarn(message: Message, command: CommandObject, bot: Bot, db: Dat
     await db.remove_warn(warns[-1]["id"])
     await db.add_action("unwarn", target.id, message.from_user.id)
     conf = await get_warn_conf(db)
-    await message.reply(f"🧽 {target.mention} : {len(warns) - 1}/{conf['limit']}")
+    await message.reply(f"🗑 {target.mention} : {len(warns) - 1}/{conf['limit']}")
 
 
 @router.message(Command("resetwarns", prefix=PREFIXES, ignore_case=True), IsStaff())
@@ -114,7 +114,7 @@ async def cmd_resetwarns(message: Message, command: CommandObject, bot: Bot, db:
     removed = await db.clear_warns(target.id)
     if removed:
         await db.add_action("unwarn", target.id, message.from_user.id, "remise à zéro")
-    await message.reply(f"🧼 {target.mention} : 0/{(await get_warn_conf(db))['limit']}")
+    await message.reply(f"💧 {target.mention} : 0/{(await get_warn_conf(db))['limit']}")
 
 
 @router.message(Command("warnlimit", prefix=PREFIXES, ignore_case=True), IsAdmin())
@@ -153,7 +153,7 @@ async def cmd_warns(message: Message, command: CommandObject, bot: Bot, db: Data
     warns = await db.user_warns(target.id)
     conf = await get_warn_conf(db)
     if not warns:
-        await message.reply(f"😇 {target.mention} : 0/{conf['limit']}")
+        await message.reply(f"✨ {target.mention} : 0/{conf['limit']}")
         return
     lines = [f"<b>⚠️ Warns de {target.mention} : {len(warns)}/{conf['limit']}</b>"]
     for warn in warns:
@@ -174,5 +174,5 @@ async def on_unwarn(callback: CallbackQuery, db: Database, cfg: Config) -> None:
     await db.add_action("unwarn", warn["user_id"], callback.from_user.id, f"annulation du warn #{warn['id']}")
     await callback.answer("✅ Warn retiré")
     if isinstance(callback.message, Message):
-        note = f"🧽 Retiré par {Target.from_user(callback.from_user).mention}"
+        note = f"🗑 Retiré par {Target.from_user(callback.from_user).mention}"
         await callback.message.edit_text(f"{callback.message.html_text}\n\n{note}", reply_markup=None)

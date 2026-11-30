@@ -36,7 +36,7 @@ async def _answer(message: Message, history: list[dict], bot: Bot) -> None:
     try:
         answer = await ai.ask(history, message.from_user.first_name)
     except ai.AIError:
-        await message.reply("🤖💤 L'IA fait la sieste, réessaie dans un instant.")
+        await message.reply("🖥🌛 L'IA fait la sieste, réessaie dans un instant.")
         return
     sent = await message.reply(_format(answer))
     if len(_threads) > 500:
@@ -63,10 +63,10 @@ async def cmd_ia(message: Message, command: CommandObject, bot: Bot, db: Databas
     question = (command.args or "").strip()
     if question.lower() in ("on", "off") and message.from_user.id in cfg.admin_ids:
         await db.set_setting("ia", question.lower() == "on")
-        await message.reply("🤖 IA activée" if question.lower() == "on" else "🤖 IA désactivée")
+        await message.reply("🖥 IA activée" if question.lower() == "on" else "🖥 IA désactivée")
         return
     if not ai.enabled() or not await db.get_setting("ia", True):
-        await message.reply("🤖 IA désactivée.")
+        await message.reply("🖥 IA désactivée.")
         return
 
     reply = message.reply_to_message

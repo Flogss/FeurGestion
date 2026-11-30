@@ -77,7 +77,7 @@ async def on_inline(query: InlineQuery) -> None:
         log.warning("Recherche Deezer « %s » impossible : %s", text, exc)
         await query.answer(
             [], cache_time=5,
-            button=InlineQueryResultsButton(text="😵 Deezer fait la sieste, réessaie dans un instant", start_parameter="musique"),
+            button=InlineQueryResultsButton(text="😮 Deezer fait la sieste, réessaie dans un instant", start_parameter="musique"),
         )
         return
 
@@ -85,7 +85,7 @@ async def on_inline(query: InlineQuery) -> None:
     if offset == 0 and not text:
         button = InlineQueryResultsButton(text="🔥 Top France — tape un titre ou un artiste", start_parameter="musique")
     elif offset == 0 and not tracks:
-        button = InlineQueryResultsButton(text=f"😶 Rien pour « {text[:40]} ». Même pas un feur.", start_parameter="musique")
+        button = InlineQueryResultsButton(text=f"🤫 Rien pour « {text[:40]} ». Même pas un feur.", start_parameter="musique")
 
     await query.answer(
         [_result(track) for track in tracks],
@@ -167,9 +167,9 @@ async def on_play(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         if "not modified" in exc.message:
             await callback.answer()
             return
-        await callback.answer("😵 Extrait indisponible pour le moment, réessaie.", show_alert=True)
+        await callback.answer("😮 Extrait indisponible pour le moment, réessaie.", show_alert=True)
         return
     except (deezer.DeezerError, TelegramAPIError):
-        await callback.answer("😵 Extrait indisponible pour le moment, réessaie.", show_alert=True)
+        await callback.answer("😮 Extrait indisponible pour le moment, réessaie.", show_alert=True)
         return
     await callback.answer("▶️ C'est parti !" if played else "Pas d'extrait pour ce morceau, désolé.")

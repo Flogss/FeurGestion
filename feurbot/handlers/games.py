@@ -57,7 +57,7 @@ async def _name(db: Database, user_id: int) -> str:
 @router.message(Command("roulette", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_roulette(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     if message.chat.type == ChatType.PRIVATE:
-        await message.reply("🔫 Pas en privé.")
+        await message.reply("💥 Pas en privé.")
         return
     if not await games_on(db):
         await message.reply("🎮 Jeux désactivés.")
@@ -81,8 +81,8 @@ def _duel_keyboard(challenger: int, opponent: int) -> InlineKeyboardMarkup:
     base = f"{challenger}:{opponent}:{int(time.time())}"
     return InlineKeyboardMarkup(
         inline_keyboard=[[
-            InlineKeyboardButton(text="⚔️ J'accepte", callback_data=f"duel:ok:{base}"),
-            InlineKeyboardButton(text="🏳️ Je fuis", callback_data=f"duel:no:{base}"),
+            InlineKeyboardButton(text="💥 J'accepte", callback_data=f"duel:ok:{base}"),
+            InlineKeyboardButton(text="🚩 Je fuis", callback_data=f"duel:no:{base}"),
         ]]
     )
 
@@ -90,7 +90,7 @@ def _duel_keyboard(challenger: int, opponent: int) -> InlineKeyboardMarkup:
 @router.message(Command("duel", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
     if message.chat.type == ChatType.PRIVATE:
-        await message.reply("⚔️ Pas en privé.")
+        await message.reply("💥 Pas en privé.")
         return
     if not await games_on(db):
         await message.reply("🎮 Jeux désactivés.")
@@ -100,16 +100,16 @@ async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Datab
         await reply_error(message, error, "Usage : <code>/duel @pseudo</code>")
         return
     if target.id == message.from_user.id:
-        await message.reply("⚔️ Contre toi-même ?")
+        await message.reply("💥 Contre toi-même ?")
         return
     if target.id == bot.id:
-        await message.reply("⚔️ Contre moi ? Non.")
+        await message.reply("💥 Contre moi ? Non.")
         return
     if on_cooldown(f"duel:{message.from_user.id}", 30):
         return
     challenger = Target.from_user(message.from_user).mention
     await message.reply(
-        f"⚔️ {challenger} défie {target.mention} — le perdant est mute 1 min",
+        f"💥 {challenger} défie {target.mention} — le perdant est mute 1 min",
         reply_markup=_duel_keyboard(message.from_user.id, target.id),
     )
 
@@ -119,7 +119,7 @@ async def on_duel(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
     _, choice, challenger, opponent, created = callback.data.split(":")
     challenger, opponent, created = int(challenger), int(opponent), int(created)
     if callback.from_user.id != opponent:
-        await callback.answer("🍿 Pas ton duel.", show_alert=True)
+        await callback.answer("👀 Pas ton duel.", show_alert=True)
         return
     if not isinstance(callback.message, Message):
         await callback.answer()
@@ -132,15 +132,15 @@ async def on_duel(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         await callback.answer()
         return
     if choice == "no":
-        await callback.message.edit_text(f"🏳️ {b} refuse. 🐔", reply_markup=None)
-        await callback.answer("🐔")
+        await callback.message.edit_text(f"🚩 {b} refuse. 🤡", reply_markup=None)
+        await callback.answer("🤡")
         return
 
     loser = random.choice([challenger, opponent])
     winner_tag, loser_tag = (b, a) if loser == challenger else (a, b)
-    lines = [f"⚔️ {a} contre {b} — PAN !"]
+    lines = [f"💥 {a} contre {b} — PAN !"]
     if await game_mute(loser, "duel", bot, db, cfg):
-        lines.append(f"💀 {loser_tag} (1 min de mute) · 🏆 {winner_tag}")
+        lines.append(f"💥 {loser_tag} (1 min de mute) · 🏆 {winner_tag}")
     else:
         lines.append(f"🛡 {loser_tag} est admin : aucun effet")
     await callback.message.edit_text("\n".join(lines), reply_markup=None)
@@ -189,11 +189,11 @@ async def cmd_motinterdit(message: Message, command: CommandObject, bot: Bot, db
             return
         await db.set_setting("motinterdit_on", arg == "on")
         await message.reply(
-            "💣 Mot interdit activé" if arg == "on" else "🧯 Mot interdit désactivé"
+            "💥 Mot interdit activé" if arg == "on" else "💧 Mot interdit désactivé"
         )
         return
     if not await db.get_setting("motinterdit_on", True):
-        await message.reply("🧯 Mot interdit désactivé.")
+        await message.reply("💧 Mot interdit désactivé.")
         return
 
     state = await forbidden_state(db)

@@ -15,7 +15,7 @@ QUIPS = {
     ],
     "mute": [
         "Chut. On t'a assez entendu.",
-        "Mode avion activé ✈️",
+        "Mode avion activé ☄️",
         "Le silence est d'or. Profite, t'es riche maintenant.",
         "Tu peux toujours lire. C'est déjà ça.",
         "Bouche cousue, comme un « quoi » sans « feur ».",
@@ -38,14 +38,14 @@ QUIPS = {
         "Liberté d'expression restaurée. Ne la gâche pas.",
     ],
     "warn": [
-        "Carton jaune 🟨",
+        "Carton jaune ⚠️",
         "On te surveille. 👀",
         "Attention, ça commence à sentir le roussi.",
         "Ceci est un avertissement. Le prochain sera moins sympa.",
     ],
     "warn_limit": [
         "Le compteur a explosé 💥",
-        "Carton rouge 🟥 Fallait lire les règles.",
+        "Carton rouge 🔴 Fallait lire les règles.",
         "Trop de warns tue le warn.",
     ],
     "undo": [
@@ -54,7 +54,7 @@ QUIPS = {
         "On a rien vu, circulez.",
     ],
     "not_admin": [
-        "😂 T'as cru t'étais admin ? Retourne jouer.",
+        "🤡 T'as cru t'étais admin ? Retourne jouer.",
         "🚫 Bien essayé. Mais non.",
         "Tu n'as pas le pouvoir. Ni le charisme, d'ailleurs.",
         "Commande réservée aux admins. Toi tu peux faire <code>.blague</code>, c'est déjà pas mal.",
@@ -112,22 +112,22 @@ EIGHTBALL = [
 ]
 
 # Dernier mot du message -> chute. Le « quoi » répond toujours, le reste une fois sur deux.
-QUOI_ANSWERS = ["feur", "feur", "feur", "feur 😏", "FEUR.", "feur. Désolé, c'est plus fort que moi.", "quoicoubeh"]
+QUOI_ANSWERS = ["feur", "feur", "feur", "feur 🤫", "FEUR.", "feur. Désolé, c'est plus fort que moi.", "quoicoubeh"]
 FEUR_RULES = [
     (re.compile(r"(?:quoi+|koi+|kwa+|quoa+|koa+)"), QUOI_ANSWERS),
     (re.compile(r"pourquoi+"), ["pour feur"]),
-    (re.compile(r"oui+"), ["stiti 🐒"]),
-    (re.compile(r"ouai+s?"), ["stern 🤠"]),
+    (re.compile(r"oui+"), ["stiti 🤡"]),
+    (re.compile(r"ouai+s?"), ["stern 🆒"]),
     (re.compile(r"non+"), ["bril"]),
     (re.compile(r"hei+n+"), ["deux", "apagnan"]),
-    (re.compile(r"comment"), ["dant 🫡"]),
+    (re.compile(r"comment"), ["dant 🛡"]),
     (re.compile(r"qui+"), ["rikou"]),
     (re.compile(r"quand"), ["dide"]),
-    (re.compile(r"moi"), ["sissure 🍄"]),
-    (re.compile(r"toi"), ["lette 🚽"]),
+    (re.compile(r"moi"), ["sissure ✨"]),
+    (re.compile(r"toi"), ["lette 🗑"]),
     (re.compile(r"[çcs]a"), ["pristi"]),
     (re.compile(r"mais"), ["zon 🏠"]),
-    (re.compile(r"a+h+"), ["bricot 🍑"]),
+    (re.compile(r"a+h+"), ["bricot 🔥"]),
 ]
 _WORD = re.compile(r"[a-zàâçéèêëîïôûùüÿœæ]+")
 _QUOI = FEUR_RULES[0][0]
@@ -153,9 +153,9 @@ def analyze(text: str) -> FeurResult:
     last = words[-1]
 
     if _ANTI_FEUR.search(lowered) and any(_QUOI.fullmatch(word) for word in words):
-        return FeurResult("Bien essayé. Feur. 😏", is_quoi=True, reaction="🤡")
+        return FeurResult("Bien essayé. Feur. 🤫", is_quoi=True, reaction="🤡")
     if last == "feur":
-        return FeurResult("Tu fais mon travail maintenant ? 😤", reaction=laugh)
+        return FeurResult("Tu fais mon travail maintenant ? 💥", reaction=laugh)
     for index, (pattern, answers) in enumerate(FEUR_RULES):
         if pattern.fullmatch(last):
             if index == 0:
@@ -178,15 +178,15 @@ def quip(kind: str) -> str:
 # Titres du feurboard : nombre de « quoi » -> titre
 FEUR_TITLES = {
     10: "Victime certifiée 🎖",
-    25: "Client fidèle du feur 🛒",
-    50: "Abonné au feur 📰",
+    25: "Client fidèle du feur 🛍",
+    50: "Abonné au feur 📣",
     100: "Légende du quoi 🏆",
     250: "Le quoi incarné 👑",
 }
 
 
 def feur_title(count: int) -> str:
-    title = "Innocent 😇"
+    title = "Innocent ✨"
     for threshold, name in FEUR_TITLES.items():
         if count >= threshold:
             title = name
@@ -198,7 +198,7 @@ EASTER_EGGS = [
     "J'ai rien compris mais je rigole quand même. Ha. Ha.",
     "Ce message a été analysé par mes soins : 3/20, peut mieux faire.",
     "Je fais semblant de ne pas avoir lu ça.",
-    "Message signalé à la police du bon goût. 🚓",
+    "Message signalé à la police du bon goût. 🚨",
 ]
 
 # Mot interdit du jour : assez courant pour tomber, pas trop pour durer un peu
@@ -210,10 +210,10 @@ FORBIDDEN_WORDS = [
 ]
 
 ROULETTE_SAFE = [
-    "🔫 *clic*… Rien. Tu vis. Pour l'instant.",
-    "🔫 *clic*… Ouf. Ta mère peut dormir tranquille.",
-    "🔫 *clic*… Chanceux. Retente, pour voir ?",
-    "🔫 *clic*… Le barillet t'aime bien. Lui.",
+    "💥 *clic*… Rien. Tu vis. Pour l'instant.",
+    "💥 *clic*… Ouf. Ta mère peut dormir tranquille.",
+    "💥 *clic*… Chanceux. Retente, pour voir ?",
+    "💥 *clic*… Le barillet t'aime bien. Lui.",
 ]
 ROULETTE_DEAD = [
     "💥 PAN ! {mention} est mort. 1 minute de silence. RIP.",
@@ -235,11 +235,11 @@ INSULT_ADJECTIVES = [
 ]
 
 HACK_STEPS = [
-    "💻 Connexion au cerveau de {name}…",
-    "🔓 Contournement du pare-feu… 12 %",
-    "📂 Récupération de l'historique de recherche… 47 %",
-    "📸 Accès à la galerie (on a vu des choses)… 73 %",
-    "🧠 Analyse du cerveau… 99 % (ça a été rapide)",
+    "🖥 Connexion au cerveau de {name}…",
+    "🟢 Contournement du pare-feu… 12 %",
+    "📎 Récupération de l'historique de recherche… 47 %",
+    "📎 Accès à la galerie (on a vu des choses)… 73 %",
+    "💡 Analyse du cerveau… 99 % (ça a été rapide)",
 ]
 HACK_RESULTS = [
     "Historique de recherche : « comment dire quoi sans se prendre un feur »",
@@ -255,14 +255,14 @@ HACK_RESULTS = [
 
 def love_comment(score: int) -> str:
     if score <= 20:
-        return "💔 Aucun avenir. Même pas en amis."
+        return "🌧 Aucun avenir. Même pas en amis."
     if score <= 50:
-        return "🤝 Bons potes, restez-en là."
+        return "👍 Bons potes, restez-en là."
     if score <= 80:
-        return "💕 Ça pourrait le faire. Avec beaucoup d'efforts."
+        return "💎 Ça pourrait le faire. Avec beaucoup d'efforts."
     if score < 100:
-        return "💘 Mariez-vous. Le bot sera témoin."
-    return "💍 Âmes sœurs. Même le bot est ému."
+        return "💎 Mariez-vous. Le bot sera témoin."
+    return "💎 Âmes sœurs. Même le bot est ému."
 
 
 def iq_comment(score: int) -> str:
@@ -287,7 +287,7 @@ TOP_TITLES = [
     "7️⃣ Bavard du dimanche",
     "8️⃣ Présent, mais discret",
     "9️⃣ Figurant",
-    "🔟 Juste là pour la photo",
+    "#⃣ Juste là pour la photo",
 ]
 
 

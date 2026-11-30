@@ -76,12 +76,12 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
         return
     # Sanction faite à la main par un admin (pas via le bot) : on la note aussi
     lines = [f"#{action.upper()} #id{user.id} <i>(fait à la main)</i>", f"<b>{ACTION_LABELS[action]}</b>"]
-    lines.append(f"👤 {Target.from_user(user).label}")
+    lines.append(f"🙂 {Target.from_user(user).label}")
     if action in ("ban", "mute"):
         end = f" (jusqu'au {format_date(until, cfg)})" if until else ""
         lines.append(f"⏱ Durée : {format_duration(duration)}{end}")
-    lines.append(f"👮 Par : {Target.from_user(actor).label}")
-    lines.append(f"🕒 {format_date(time.time(), cfg)}")
+    lines.append(f"🛡 Par : {Target.from_user(actor).label}")
+    lines.append(f"⌛ {format_date(time.time(), cfg)}")
     await send_log(bot, cfg, "\n".join(lines))
 
 
@@ -99,7 +99,7 @@ async def on_bot_status(event: ChatMemberUpdated, bot: Bot, cfg: Config) -> None
     else:
         text = "❌ J'ai été retiré du groupe."
     log.info("Statut du bot dans le groupe : %s", new.status)
-    await send_log(bot, cfg, f"{text}\n👮 Par : {Target.from_user(event.from_user).label}")
+    await send_log(bot, cfg, f"{text}\n🛡 Par : {Target.from_user(event.from_user).label}")
 
 
 async def check_bot_rights(bot: Bot, cfg: Config) -> None:

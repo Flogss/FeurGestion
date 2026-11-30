@@ -40,7 +40,7 @@ def _spam(message: Message) -> bool:
 @router.message(Command("blague", "joke", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_blague(message: Message) -> None:
     if not _spam(message):
-        await message.reply(f"😂 {random.choice(JOKES)}")
+        await message.reply(f"🤡 {random.choice(JOKES)}")
 
 
 @router.message(Command("pileouface", "pf", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -48,9 +48,9 @@ async def cmd_coin(message: Message) -> None:
     if _spam(message):
         return
     if random.random() < 0.03:
-        await message.reply("🪙 Tranche !")
+        await message.reply("💲 Tranche !")
     else:
-        await message.reply(f"🪙 {random.choice(['Pile', 'Face'])} !")
+        await message.reply(f"💲 {random.choice(['Pile', 'Face'])} !")
 
 
 @router.message(Command(*DICE, prefix=PREFIXES, ignore_case=True), IsMember())
@@ -64,9 +64,9 @@ async def cmd_boule(message: Message, command: CommandObject) -> None:
     if _spam(message):
         return
     if not (command.args or "").strip():
-        await message.reply("🎱 Pose une question.")
+        await message.reply("🎮 Pose une question.")
         return
-    await message.reply(f"🎱 {random.choice(EIGHTBALL)}")
+    await message.reply(f"🎮 {random.choice(EIGHTBALL)}")
 
 
 @router.message(Command("quoi", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -120,10 +120,10 @@ async def cmd_couple(message: Message, db: Database) -> None:
         return
     ids = await _daily_pick(db, "couple", 2)
     if ids is None:
-        await message.reply("💔 Pas assez de monde actif.")
+        await message.reply("🌧 Pas assez de monde actif.")
         return
     a, b = [await _mention_id(db, user_id) for user_id in ids]
-    await message.reply(f"💘 {a} ❤️ {b}")
+    await message.reply(f"💎 {a} 🔥 {b}")
 
 
 @router.message(Command("elu", "élu", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -151,10 +151,10 @@ async def cmd_love(message: Message, command: CommandObject, bot: Bot, db: Datab
     if second is None:
         first, second = Target.from_user(message.from_user), first
     if first.id == second.id:
-        await message.reply(f"🪞 {first.mention} : 100 %")
+        await message.reply(f"✨ {first.mention} : 100 %")
         return
     score = _daily_score(db, *sorted((first.id, second.id)), modulo=101)
-    await message.reply(f"💘 {first.mention} + {second.mention} : <b>{score} %</b>\n{love_comment(score)}")
+    await message.reply(f"💎 {first.mention} + {second.mention} : <b>{score} %</b>\n{love_comment(score)}")
 
 
 @router.message(Command("qi", "iq", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -167,10 +167,10 @@ async def cmd_qi(message: Message, command: CommandObject, bot: Bot, db: Databas
         return
     target = target or Target.from_user(message.from_user)
     if target.id == bot.id:
-        await message.reply("🧠 9000.")
+        await message.reply("💡 9000.")
         return
     score = _daily_score(db, target.id, modulo=200)
-    await message.reply(f"🧠 {target.mention} : <b>{score}</b> — {iq_comment(score)}")
+    await message.reply(f"💡 {target.mention} : <b>{score}</b> — {iq_comment(score)}")
 
 
 @router.message(Command("hack", "pirater", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -182,7 +182,7 @@ async def cmd_hack(message: Message, command: CommandObject, bot: Bot, db: Datab
         await reply_error(message, error, "Usage : <code>/hack @pseudo</code>")
         return
     if target.id == bot.id:
-        await message.reply("💻 Rien à voler ici.")
+        await message.reply("🖥 Rien à voler ici.")
         return
     sent = await message.reply(HACK_STEPS[0].format(name=escape(target.name)))
     for step in HACK_STEPS[1:]:
@@ -204,10 +204,10 @@ async def cmd_clash(message: Message, command: CommandObject, bot: Bot, db: Data
         await reply_error(message, error, "Usage : <code>/clash @pseudo</code>")
         return
     if target.id == bot.id:
-        await message.reply("⚔️ Paltoquet.")
+        await message.reply("💥 Paltoquet.")
         return
     insult = f"{random.choice(INSULT_NOUNS)} {random.choice(INSULT_ADJECTIVES)}"
-    await message.reply(f"⚔️ {target.mention}, espèce de <b>{insult}</b> !")
+    await message.reply(f"💥 {target.mention}, espèce de <b>{insult}</b> !")
 
 
 @router.message(Command("moqueur", "mock", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -215,7 +215,7 @@ async def cmd_moqueur(message: Message) -> None:
     reply = message.reply_to_message
     original = (reply.text or reply.caption) if reply and message.chat.type != ChatType.PRIVATE else None
     if not original:
-        await message.reply("🧽 Réponds au message à imiter.")
+        await message.reply("🗑 Réponds au message à imiter.")
         return
     if _spam(message):
         return
@@ -225,4 +225,4 @@ async def cmd_moqueur(message: Message) -> None:
             char = char.upper() if upper else char.lower()
             upper = not upper
         chars.append(char)
-    await reply.reply(f"🧽 « {escape(''.join(chars))} »")
+    await reply.reply(f"🗑 « {escape(''.join(chars))} »")

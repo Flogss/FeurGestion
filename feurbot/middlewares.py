@@ -76,7 +76,7 @@ class TrackerMiddleware(BaseMiddleware):
     async def _announce(self, message: Message, change: tuple[str | None, str], bot: Bot) -> None:
         user = message.from_user
         old_username, old_name = change
-        lines = [f"🕵️ <b>Changement d'identité repéré</b> — {Target.from_user(user).mention}"]
+        lines = [f"🔍 <b>Changement d'identité repéré</b> — {Target.from_user(user).mention}"]
         if old_username != user.username:
             before = f"@{escape(old_username)}" if old_username else "sans pseudo"
             after = f"@{escape(user.username)}" if user.username else "sans pseudo"

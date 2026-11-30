@@ -89,7 +89,7 @@ async def post_summary(bot: Bot, db: Database, cfg: Config, chat_id: int | None 
     if result is None:
         return False
     summary, last_id = result
-    await bot.send_message(chat_id or cfg.chat_id, f"📰 <b>Le résumé du jour</b>\n\n{_format(summary)}")
+    await bot.send_message(chat_id or cfg.chat_id, f"📣 <b>Le résumé du jour</b>\n\n{_format(summary)}")
     await db.forget_chat_lines(last_id)
     log.info("Résumé publié (messages jusqu'à #%s)", last_id)
     return True
@@ -116,18 +116,18 @@ async def cmd_resume(message: Message, command: CommandObject, bot: Bot, db: Dat
     arg = (command.args or "").strip().lower()
     if arg in ("on", "off"):
         await db.set_setting("resume", arg == "on")
-        await message.reply("📰 Résumé du soir activé" if arg == "on" else "📰 Résumé du soir désactivé")
+        await message.reply("📣 Résumé du soir activé" if arg == "on" else "📣 Résumé du soir désactivé")
         return
     if not ai.enabled():
-        await message.reply("🤖 IA désactivée.")
+        await message.reply("🖥 IA désactivée.")
         return
     await bot.send_chat_action(message.chat.id, ChatAction.TYPING)
     try:
         posted = await post_summary(bot, db, cfg)
     except ai.AIError:
-        await message.reply("🤖💤 L'IA fait la sieste, réessaie dans un instant.")
+        await message.reply("🖥🌛 L'IA fait la sieste, réessaie dans un instant.")
         return
     if not posted:
-        await message.reply("📰 Rien à résumer depuis le dernier résumé.")
+        await message.reply("📣 Rien à résumer depuis le dernier résumé.")
     elif message.chat.id != cfg.chat_id:
-        await message.reply("📰 Publié dans le groupe")
+        await message.reply("📣 Publié dans le groupe")

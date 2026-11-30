@@ -12,14 +12,14 @@ from .db import full_name
 from .utils import mention
 
 MEDIA_LABELS = {
-    "photo": "📷 photo",
-    "animation": "🎞 GIF",
-    "video": "🎬 vidéo",
+    "photo": "📎 photo",
+    "animation": "📎 GIF",
+    "video": "▶️ vidéo",
     "document": "📎 fichier",
     "audio": "🎵 audio",
     "voice": "🎙 vocal",
-    "sticker": "🃏 sticker",
-    "video_note": "⭕️ vidéo ronde",
+    "sticker": "🤡 sticker",
+    "video_note": "🔴 vidéo ronde",
 }
 CAPTIONLESS = ("sticker", "video_note")
 PLACEHOLDERS = "{mention} {name} {username} {id} {chat} {count}"

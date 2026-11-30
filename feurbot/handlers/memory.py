@@ -51,7 +51,7 @@ async def cmd_feurboard(message: Message, db: Database) -> None:
 def _format_quote(row) -> str:
     said = datetime.fromtimestamp(row["said_at"])
     return (
-        f"📜 « {escape(row['text'])} »\n"
+        f"🔖 « {escape(row['text'])} »\n"
         f"— {mention(row['user_id'], row['author_name'])}, {MONTHS[said.month - 1]} {said.year} "
         f"<i>(#{row['id']})</i>"
     )
@@ -61,14 +61,14 @@ def _format_quote(row) -> str:
 async def cmd_citer(message: Message, bot: Bot, db: Database) -> None:
     reply = message.reply_to_message
     if message.chat.type == ChatType.PRIVATE or reply is None or not reply.from_user:
-        await message.reply("📜 Réponds au message à citer.")
+        await message.reply("🔖 Réponds au message à citer.")
         return
     text = reply.text or reply.caption
     if not text:
-        await message.reply("📜 Pas de texte à citer.")
+        await message.reply("🔖 Pas de texte à citer.")
         return
     if reply.from_user.id == bot.id:
-        await message.reply("📜 Pas moi.")
+        await message.reply("🔖 Pas moi.")
         return
     if on_cooldown(f"citer:{message.from_user.id}", 10):
         return
@@ -77,9 +77,9 @@ async def cmd_citer(message: Message, bot: Bot, db: Database) -> None:
         reply.from_user.id, author, text[:1000], int(reply.date.timestamp()), reply.message_id, message.from_user.id
     )
     if quote_id is None:
-        await message.reply("📜 Déjà cité.")
+        await message.reply("🔖 Déjà cité.")
         return
-    await message.reply(f"📜 Citation <b>#{quote_id}</b> enregistrée")
+    await message.reply(f"🔖 Citation <b>#{quote_id}</b> enregistrée")
 
 
 @router.message(Command("citation", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -88,7 +88,7 @@ async def cmd_citation(message: Message, command: CommandObject, bot: Bot, db: D
     if arg.isdigit() and len(arg) < 5:
         row = await db.get_quote(int(arg))
         if row is None:
-            await message.reply(f"📜 Pas de citation #{arg}.")
+            await message.reply(f"🔖 Pas de citation #{arg}.")
             return
     else:
         target, _, error = await resolve_target(message, command.args or "", bot, db, cfg) if arg else (None, "", None)
@@ -97,7 +97,7 @@ async def cmd_citation(message: Message, command: CommandObject, bot: Bot, db: D
             return
         row = await db.random_quote(target.id if target else None)
         if row is None:
-            await message.reply(f"📜 Aucune citation{' de ' + target.mention if target else ''}.")
+            await message.reply(f"🔖 Aucune citation{' de ' + target.mention if target else ''}.")
             return
     await message.reply(_format_quote(row))
 
@@ -125,7 +125,7 @@ async def cmd_top(message: Message, db: Database) -> None:
         lines.append(f"{TOP_TITLES[rank]} : {_who(row)} — {row['total']} messages")
     ghost = await db.ghost(days=7)
     if ghost and ghost["user_id"] not in {row["user_id"] for row in rows}:
-        lines.append(f"👻 Fantôme : {_who(ghost)} — {ghost['total']}")
+        lines.append(f"🥸 Fantôme : {_who(ghost)} — {ghost['total']}")
     await message.reply("\n".join(lines))
 
 
@@ -161,12 +161,12 @@ async def cmd_anniv(message: Message, command: CommandObject, db: Database) -> N
     user_id = message.from_user.id
     if arg in ("off", "suppr", "supprimer"):
         await db.delete_birthday(user_id)
-        await message.reply("🎂 Anniversaire supprimé.")
+        await message.reply("🎉 Anniversaire supprimé.")
         return
     if not arg:
         row = await db.get_birthday(user_id)
         if row:
-            await message.reply(f"🎂 {row['day']} {MONTHS[row['month'] - 1]}")
+            await message.reply(f"🎉 {row['day']} {MONTHS[row['month'] - 1]}")
         else:
             await message.reply("Usage : <code>/anniv JJ/MM</code>")
         return
@@ -175,7 +175,7 @@ async def cmd_anniv(message: Message, command: CommandObject, db: Database) -> N
         await message.reply("Usage : <code>/anniv JJ/MM</code>")
         return
     await db.set_birthday(user_id, *parsed)
-    await message.reply(f"🎂 Noté : {parsed[0]} {MONTHS[parsed[1] - 1]}")
+    await message.reply(f"🎉 Noté : {parsed[0]} {MONTHS[parsed[1] - 1]}")
 
 
 @router.message(Command("anniversaires", "annivs", prefix=PREFIXES, ignore_case=True), IsMember())
@@ -183,10 +183,10 @@ async def cmd_anniversaires(message: Message, db: Database, cfg: Config) -> None
     today = datetime.now(cfg.tz).date()
     rows = await db.all_birthdays()
     if not rows:
-        await message.reply("🎂 Aucun anniversaire.")
+        await message.reply("🎉 Aucun anniversaire.")
         return
     upcoming = sorted(rows, key=lambda row: _next_birthday(row["day"], row["month"], today))[:10]
-    lines = ["<b>🎂 Prochains anniversaires</b>"]
+    lines = ["<b>🎉 Prochains anniversaires</b>"]
     for row in upcoming:
         when = _next_birthday(row["day"], row["month"], today)
         days = (when - today).days
@@ -209,7 +209,7 @@ async def wish_birthdays(bot: Bot, db: Database, cfg: Config) -> None:
     for row in people:
         try:
             await bot.send_message(
-                cfg.chat_id, f"🎂 <b>Joyeux anniversaire {_who(row)} !</b> 🎉"
+                cfg.chat_id, f"🎉 <b>Joyeux anniversaire {_who(row)} !</b> 🎉"
             )
         except TelegramAPIError as exc:
             log.warning("Anniversaire de %s non souhaité : %s", row["user_id"], exc)

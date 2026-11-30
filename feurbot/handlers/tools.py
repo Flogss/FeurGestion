@@ -34,9 +34,9 @@ async def report(message: Message, bot: Bot, cfg: Config) -> None:
     lines = [
         f"#REPORT #id{reply.from_user.id if reply.from_user else 0}",
         "<b>🚨 Signalement</b>",
-        f"👤 Signalé : {Target.from_user(reply.from_user).label}" if reply.from_user else "👤 Signalé : inconnu",
-        f"🙋 Par : {Target.from_user(message.from_user).label}",
-        f"🕒 {format_date(time.time(), cfg)}",
+        f"🙂 Signalé : {Target.from_user(reply.from_user).label}" if reply.from_user else "🙂 Signalé : inconnu",
+        f"🗣 Par : {Target.from_user(message.from_user).label}",
+        f"⌛ {format_date(time.time(), cfg)}",
         f"🔗 {message_link(cfg.chat_id, reply.message_id)}",
         "⬇️ Message signalé :",
     ]
@@ -53,7 +53,7 @@ async def cmd_report(message: Message, bot: Bot, cfg: Config) -> None:
 async def cmd_purge(message: Message, bot: Bot, cfg: Config) -> None:
     reply = message.reply_to_message
     if message.chat.type == ChatType.PRIVATE or reply is None:
-        await message.reply("🧹 Réponds au premier message à effacer.")
+        await message.reply("🗑 Réponds au premier message à effacer.")
         return
     first = max(reply.message_id, message.message_id - PURGE_MAX + 1)
     ids = list(range(first, message.message_id + 1))
@@ -64,7 +64,7 @@ async def cmd_purge(message: Message, bot: Bot, cfg: Config) -> None:
             log.warning("Purge partielle : %s", exc)
     log.info("Purge de %s messages par %s", len(ids), message.from_user.id)
     notice = await bot.send_message(
-        message.chat.id, f"🧹 {len(ids) - 1} messages supprimés."
+        message.chat.id, f"🗑 {len(ids) - 1} messages supprimés."
     )
     delete_later(bot, notice.chat.id, notice.message_id, 8)
 
@@ -112,16 +112,16 @@ async def cmd_id(message: Message) -> None:
     reply = message.reply_to_message
     lines = []
     if reply and reply.from_user:
-        lines.append(f"🆔 {Target.from_user(reply.from_user).mention} : <code>{reply.from_user.id}</code>")
-    lines.append(f"🆔 Toi : <code>{message.from_user.id}</code>")
+        lines.append(f"#⃣ {Target.from_user(reply.from_user).mention} : <code>{reply.from_user.id}</code>")
+    lines.append(f"#⃣ Toi : <code>{message.from_user.id}</code>")
     if message.chat.type != ChatType.PRIVATE:
-        lines.append(f"🆔 Ce groupe : <code>{message.chat.id}</code>")
+        lines.append(f"#⃣ Ce groupe : <code>{message.chat.id}</code>")
     await message.reply("\n".join(lines))
 
 
 @router.message(Command("ping", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_ping(message: Message) -> None:
     start = time.monotonic()
-    sent = await message.reply("🏓 Pong…")
+    sent = await message.reply("🎮 Pong…")
     elapsed = (time.monotonic() - start) * 1000
-    await sent.edit_text(f"🏓 {elapsed:.0f} ms")
+    await sent.edit_text(f"🎮 {elapsed:.0f} ms")
