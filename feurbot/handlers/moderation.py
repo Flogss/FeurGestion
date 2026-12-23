@@ -30,14 +30,18 @@ from ..utils import (
     PREFIXES,
     drop,
     edit,
+    explain,
     format_date,
     format_duration,
     in_chat,
     message_link,
+    notify_staff,
     on_cooldown,
+    said,
     send_log,
     split_duration,
     whisper,
+    whisper_to,
 )
 
 log = logging.getLogger(__name__)
@@ -60,9 +64,15 @@ PUNISHMENTS = ("ban", "mute", "kick", "warn")
 UNDO = {"ban": "unban", "mute": "unmute"}
 DAY = 86400
 WARN_LIMIT = 3  # le 3e warn mute 24 h et remet le compteur à zéro
+MOD_LIMIT = 8  # personnes qu'un modo peut sortir en dix minutes : au-delà, c'est peut-être son compte qu'on lui a volé
+REASONS = {"spam": "Spam", "insultes": "Insultes", "pub": "Pub", "troll": "Provocation", "choquant": "Contenu choquant"}
+LESSONS = 200  # messages que l'équipe a jugés être de la pub, et que le videur reconnaîtra seul
 
 silenced: dict[int, float] = {}  # tout juste muté ou banni : on efface ses messages déjà en route (antiflood.check)
 _undone: set[int] = set()  # sanctions déjà annulées : un double clic ne compte qu'une fois
+_cards: dict[tuple[int, int], tuple[str, list]] = {}  # (personne, message) -> le texte de l'alerte, et chez qui elle est affichée
+suspects: dict[int, str] = {}  # personne -> le message que l'équipe doit juger (videur)
+witnesses: dict[int, set[int]] = {}  # message -> ceux qui l'ont signalé (tools.report)
 
 # Gestes des fiches (/info) et des alertes (/report, videur) : libellé, couleur du bouton
 GESTURES = {
@@ -71,8 +81,10 @@ GESTURES = {
     "ban": ("⛔️ Bannir", "danger"),
     "warn": ("⚠️ Warn", None),
     "free": ("🆓 Libérer", "success"),
+    "trust": ("✅ C'est bon", "success"),
     "del": ("🗑 Supprimer", None),
     "ok": ("✅ Ignorer", "success"),
+    "refuse": ("❌ Refuser", None),
 }
 
 
@@ -85,6 +97,36 @@ def gestures(user_id: int, *rows: tuple[str, ...], message_id: int = 0) -> Inlin
         ]
         for row in rows
     ])
+
+
+async def alert(
+    text: str, user_id: int, message_id: int, buttons: tuple[tuple[str, ...], ...], bot: Bot, db: Database, cfg: Config, evidence: bool = False,
+) -> None:
+    """Une carte à trancher chez chaque membre de l'équipe. Le premier qui répond la ferme chez tous les autres."""
+    keyboard = gestures(user_id, *buttons, message_id=message_id)
+    cards = await notify_staff(bot, cfg, db, text, keyboard, (cfg.chat_id, message_id) if evidence else None)
+    if len(_cards) > 300:
+        _cards.clear()  # shortcut: les vieilles cartes ne se ferment plus que chez celui qui répond
+    _cards[user_id, message_id] = (text, cards)
+
+
+async def rewrite_cards(user_id: int, message_id: int, add: str, buttons: tuple[tuple[str, ...], ...], bot: Bot) -> bool:
+    """Complète une alerte partout où elle est affichée. False si on ne sait plus où."""
+    text, cards = _cards.get((user_id, message_id), ("", []))
+    for chat_id, card_id in cards:
+        try:
+            await bot.edit_message_text(
+                f"{text}\n{add}", chat_id=chat_id, message_id=card_id,
+                reply_markup=gestures(user_id, *buttons, message_id=message_id) if buttons else None,
+            )
+        except TelegramAPIError as exc:
+            log.info("Alerte non mise à jour chez %s : %s", chat_id, exc)
+    return bool(cards)
+
+
+def appeal(action_id: int) -> InlineKeyboardMarkup:
+    """Sous une sanction automatique : de quoi dire à l'équipe que le bot s'est trompé."""
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💬 C'est une erreur", callback_data=f"appel:{action_id}")]])
 
 
 def undo_keyboard(action_id: int, action: str = "mute") -> InlineKeyboardMarkup:
@@ -152,23 +194,31 @@ async def apply_sanction(action: str, user_id: int, until: int | None, bot: Bot,
 
 async def sanction(
     action: str, target: Target, staff: User, bot: Bot, db: Database, cfg: Config,
-    duration: int | None = None, reason: str | None = None, evidence: int | None = None,
+    duration: int | None = None, reason: str | None = None, evidence: int | None = None, proof: str | None = None,
 ) -> tuple[str | None, int]:
     """Vérifie, applique, enregistre et prévient les logs. Retourne (erreur ou None, numéro de la sanction).
 
-    `evidence` : message visé, transféré dans les logs (donc avant qu'on l'efface).
+    `evidence` : message visé, transféré dans les logs (donc avant qu'on l'efface). `proof` : ce qu'il disait, gardé avec la sanction.
     """
     problem = await check_target(action, target, staff.id, bot, cfg, db)
     if problem:
         return problem, 0
+    if action in ("ban", "kick") and staff.id not in cfg.admin_ids and await db.deeds(staff.id, 600) >= MOD_LIMIT:
+        if not on_cooldown(f"excès:{staff.id}", 3600):
+            log.warning("%s a sorti %s personnes en dix minutes : bloqué", staff.id, MOD_LIMIT)
+            await send_log(
+                bot, cfg, f"🚨 {Target.from_user(staff).label} vient de sortir {MOD_LIMIT} personnes en dix minutes. J'ai bloqué la suite.\n"
+                f"Compte volé ? <code>/unmod {staff.id}</code>",
+            )
+        return "❌ Trop de monde dehors d'un coup. Demande à un admin.", 0
     until = int(time.time()) + duration if duration else None
     try:
         await apply_sanction(action, target.id, until, bot, cfg)
     except TelegramAPIError as exc:
         log.warning("%s de %s refusé : %s", action, target.id, exc)
-        return f"❌ Telegram : {escape(exc.message)}", 0
+        return explain(exc), 0
     log.info("%s %s par %s (durée=%s, raison=%s)", action, target.id, staff.id, duration, reason)
-    action_id = await db.add_action(action, target.id, staff.id, reason, duration, until)
+    action_id = await db.add_action(action, target.id, staff.id, reason, duration, until, proof)
 
     details = []
     if action in UNDO:
@@ -212,7 +262,8 @@ async def cmd_sanction(message: Message, command: CommandObject, bot: Bot, db: D
     in_group = message.chat.type != ChatType.PRIVATE
     reply = message.reply_to_message if in_group else None
     error, action_id = await sanction(
-        action, target, message.from_user, bot, db, cfg, duration, reason, reply.message_id if reply else None
+        action, target, message.from_user, bot, db, cfg, duration, reason, reply.message_id if reply else None,
+        said(reply) if reply and reply.from_user and reply.from_user.id == target.id else None,
     )
     if error:
         await whisper(message, error)
@@ -226,10 +277,13 @@ async def cmd_sanction(message: Message, command: CommandObject, bot: Bot, db: D
             await bot.delete_messages(cfg.chat_id, to_delete)
         except TelegramAPIError as exc:
             log.warning("Suppression des messages %s impossible : %s", to_delete, exc)
-    await bot.send_message(
+    notice = await bot.send_message(
         message.chat.id, f"{_text(action, target, duration, reason)}\n<i>{quip(action)}</i>",
         reply_markup=undo_keyboard(action_id, action) if action in UNDO else None,
     )
+    if action in PUNISHMENTS and not reason:
+        buttons = [InlineKeyboardButton(text=label, callback_data=f"why:{action_id}:{notice.message_id}:{key}") for key, label in REASONS.items()]
+        await whisper(message, "✏️ Pour quelle raison ?", InlineKeyboardMarkup(inline_keyboard=[buttons[:3], buttons[3:]]))
 
 
 async def _staff_only(callback: CallbackQuery, db: Database, cfg: Config) -> bool:
@@ -263,7 +317,7 @@ async def on_duration(callback: CallbackQuery, bot: Bot, db: Database, cfg: Conf
     try:
         await apply_sanction("mute", row["user_id"], until, bot, cfg)
     except TelegramAPIError as exc:
-        await callback.answer(f"❌ {exc.message}"[:200], show_alert=True)
+        await callback.answer(explain(exc)[:200], show_alert=True)
         return
     await db.set_duration(row["id"], int(seconds), until)
     target = await target_from_id(row["user_id"], bot, db, cfg)
@@ -289,6 +343,50 @@ async def on_undo(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         return
     await callback.answer("🆓 Annulé")
     await edit(callback, f"<b>{ACTION_LABELS[undo]}</b> — {target.mention}")
+
+
+@router.callback_query(F.data.startswith("why:"))
+async def on_reason(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
+    """La raison d'un toucher, juste après une sanction qui n'en avait pas."""
+    if not await _staff_only(callback, db, cfg):
+        return
+    _, action_id, notice_id, key = callback.data.split(":")
+    row = await db.get_action(int(action_id))
+    await callback.answer()
+    if row is None:
+        return
+    reason, target = REASONS[key], await target_from_id(row["user_id"], bot, db, cfg)
+    await db.set_reason(row["id"], reason)
+    await edit(callback, f"✏️ {reason}")
+    if row["id"] in _undone:
+        return
+    try:
+        await bot.edit_message_text(
+            _text(row["action"], target, row["duration"], reason), chat_id=callback.message.chat.id, message_id=int(notice_id),
+            reply_markup=undo_keyboard(row["id"], row["action"]) if row["action"] in UNDO else None,
+        )
+    except TelegramAPIError as exc:
+        log.info("Annonce de la sanction non complétée : %s", exc)
+    await send_log(bot, cfg, f"#{row['action'].upper()} #id{row['user_id']}\n✏️ {reason}")
+
+
+@router.callback_query(F.data.startswith("appel:"))
+async def on_appeal(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
+    """« C'est une erreur » : la personne sanctionnée par le bot seul demande à l'équipe de regarder. Une fois par sanction."""
+    row = await db.get_action(int(callback.data.removeprefix("appel:")))
+    if row is None or row["user_id"] != callback.from_user.id:
+        await callback.answer()
+        return
+    if on_cooldown(f"appel:{row['id']}", DAY):
+        await callback.answer("C'est déjà transmis. L'équipe regarde.", show_alert=True)
+        return
+    proof = f"\n<blockquote>{escape(row['proof'])}</blockquote>" if row["proof"] else ""
+    await alert(
+        f"<b>💬 Il conteste sa sanction</b>\n👤 {Target.from_user(callback.from_user).label}\n"
+        f"{ACTION_LABELS[row['action']]} · {format_duration(row['duration'])} · {escape(row['reason'] or 'sans raison')}{proof}",
+        row["user_id"], 0, (("free", "refuse"),), bot, db, cfg,
+    )
+    await callback.answer("Transmis à l'équipe. Elle te répondra ici.", show_alert=True)
 
 
 # --- Warns ---
@@ -358,6 +456,13 @@ async def on_unwarn(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config
 # --- Boutons des fiches et des alertes ---
 
 
+async def _erase(message_id: int, bot: Bot, cfg: Config) -> bool:
+    try:
+        return await bot.delete_message(cfg.chat_id, message_id)
+    except TelegramAPIError:
+        return False
+
+
 @router.callback_query(F.data.startswith("act:"))
 async def on_gesture(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     if not await _staff_only(callback, db, cfg):
@@ -365,14 +470,13 @@ async def on_gesture(callback: CallbackQuery, bot: Bot, db: Database, cfg: Confi
     if on_cooldown(callback.data, 5):  # double clic, ou deux modos à la fois : un seul warn
         await callback.answer()
         return
-    _, gesture, user_id, message_id = callback.data.split(":")
-    staff, target = callback.from_user, await target_from_id(int(user_id), bot, db, cfg)
-    error, done = None, GESTURES[gesture][0]
+    _, gesture, *ids = callback.data.split(":")
+    user_id, message_id = map(int, ids)
+    staff, target = callback.from_user, await target_from_id(user_id, bot, db, cfg)
+    error, done, punished = None, GESTURES[gesture][0], gesture in ("mute24", "mute", "ban", "warn", "del")
     if gesture == "del":
-        try:
-            await bot.delete_message(cfg.chat_id, int(message_id))
-            done = "🗑 Message supprimé"
-        except TelegramAPIError:
+        done = "🗑 Message supprimé"
+        if not await _erase(message_id, bot, cfg):
             error = "❌ Déjà effacé, ou trop vieux."
     elif gesture == "free":
         error, _ = await sanction("unmute", target, staff, bot, db, cfg)
@@ -381,13 +485,39 @@ async def on_gesture(callback: CallbackQuery, bot: Bot, db: Database, cfg: Confi
         done = "🆓 Libéré"
     elif gesture == "warn":
         error = await warn(target, staff, bot, db, cfg)
-    elif gesture != "ok":
+    elif punished:
         action, duration = ("mute", DAY) if gesture == "mute24" else (gesture, None)
-        error, _ = await sanction(action, target, staff, bot, db, cfg, duration)
+        proof = suspects.get(user_id) or (await db.said_in(message_id) if message_id else None)
+        error, _ = await sanction(action, target, staff, bot, db, cfg, duration, proof=proof)
         done = _text(action, target, duration, None)
     if error:
         await callback.answer(error[:200], show_alert=True)
         return
     await callback.answer()
-    if isinstance(callback.message, Message):  # trop vieux : Telegram ne donne plus son contenu
-        await edit(callback, f"{callback.message.html_text}\n\n{done} · {Target.from_user(staff).mention}")
+    if punished and message_id and gesture != "del":
+        await _erase(message_id, bot, cfg)  # le message en cause part avec la sanction
+    await _follow_up(gesture, punished, user_id, message_id, staff, bot, db, cfg)
+    outcome = f"\n{done} · {Target.from_user(staff).mention}"
+    if await rewrite_cards(user_id, message_id, outcome, (), bot):
+        del _cards[user_id, message_id]
+    elif isinstance(callback.message, Message):  # trop vieux : Telegram ne donne plus son contenu
+        await edit(callback, f"{callback.message.html_text}\n{outcome}")
+
+
+async def _follow_up(
+    gesture: str, punished: bool, user_id: int, message_id: int, staff: User, bot: Bot, db: Database, cfg: Config,
+) -> None:
+    """Ce que la décision de l'équipe apprend au videur, et ce qu'on répond à ceux qui l'attendaient."""
+    doubtful = suspects.pop(user_id, None)
+    if doubtful and punished:
+        await db.set_setting("pubs", [*await db.get_setting("pubs", []), doubtful][-LESSONS:])
+    if gesture == "trust" or (doubtful and gesture == "free"):
+        await db.add_action("trust", user_id, staff.id)
+    if gesture == "trust":
+        await whisper_to(bot, cfg.chat_id, user_id, "✅ L'équipe a vérifié : tout est bon. Tu peux écrire normalement.")
+    elif gesture == "refuse":
+        await whisper_to(bot, cfg.chat_id, user_id, "💬 L'équipe a regardé. La sanction reste.")
+    for witness in witnesses.pop(message_id, ()):
+        await whisper_to(
+            bot, cfg.chat_id, witness, "🚨 Ton signalement : l'équipe a agi. Merci." if punished else "🚨 Ton signalement : l'équipe a regardé, rien de grave."
+        )

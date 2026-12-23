@@ -19,8 +19,8 @@ from aiogram.types import Message
 from ..config import Config
 from ..db import Database
 from ..targets import Target
-from ..utils import delete_later, drop, format_date, format_duration, group_admin_ids, is_command, send_log
-from .moderation import apply_sanction, silenced, undo_keyboard
+from ..utils import delete_later, drop, format_date, format_duration, group_admin_ids, is_command, said, send_log, whisper_to
+from .moderation import appeal, apply_sanction, silenced, undo_keyboard
 
 log = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
         log.warning("Messages du flood non supprimés : %s", exc)
 
     reason = f"anti-flood ({kind})"
-    action_id = await db.add_action("mute", user.id, None, reason, duration, until)
+    action_id = await db.add_action("mute", user.id, None, reason, duration, until, said(message))
     target = Target.from_user(user)
     log.info("Flood de %s (%s, %s messages) : mute %s", user.id, kind, len(message_ids), duration)
     notice = await bot.send_message(
@@ -142,6 +142,8 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
         reply_markup=undo_keyboard(action_id),
     )
     delete_later(bot, notice.chat.id, notice.message_id, min(duration, 600))  # une fois le mute fini, il ne sert plus
+    if duration == LADDER[-1]:
+        await whisper_to(bot, message.chat.id, user.id, "🌊 Troisième fois aujourd'hui, donc une heure.", appeal(action_id))
     await send_log(
         bot,
         cfg,

@@ -60,6 +60,8 @@ def _entry(row, cfg: Config, admins: dict[int, str]) -> list[str]:
         parts.append(format_duration(row["duration"]))
     if row["reason"]:
         parts.append(escape(shorten(row["reason"])))
+    if row["proof"]:
+        parts.append(f"« {escape(shorten(row['proof']))} »")
     by = row["admin_id"]
     if by and by != row["user_id"]:
         parts.append(f"par {escape(admins.get(by, str(by)))}")
@@ -119,11 +121,12 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
     admins = await _admin_names(db, history)
 
     # 4 lignes visibles ; le détail (historique, pseudos) reste replié sous « Afficher plus ».
+    age = "🕵️ Compte récent" if db.is_recent(target.id) else None
     role = "👑 Admin du bot" if target.id in cfg.admin_ids else "🛡 Modo" if await db.is_mod(target.id) else None
     pseudo = f"@{escape(target.username)}" if target.username else "sans pseudo"
     summary = [
         f"<b>👤 {target.mention}</b> · {pseudo} · <code>{target.id}</code>",
-        " · ".join(part for part in ("🤖 Bot" if is_bot else None, role, status) if part),
+        " · ".join(part for part in ("🤖 Bot" if is_bot else None, role, status, age) if part),
         f"💬 <b>{row['message_count'] if row else 0}</b> messages · dernier : {format_date(row['last_seen'], cfg) if row else '—'}",
         f"⛔️ <b>{counts.get('ban', 0)}</b> bans · 🔇 <b>{counts.get('mute', 0)}</b> mutes · "
         f"👢 <b>{counts.get('kick', 0)}</b> kicks · ⚠️ <b>{warns}</b> warns",

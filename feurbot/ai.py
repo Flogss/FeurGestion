@@ -130,7 +130,9 @@ async def complete(messages: list[dict], max_tokens: int, models: tuple[str, ...
 
 def _safe(text: str) -> str:
     """Un membre peut glisser un lien ou un @ dans ce que l'IA lit : elle ne doit pas le publier à sa place. Ni un emoji qui n'est pas à nous."""
-    return only_ours(re.sub(r"@(?=\w)", "", LINK_RE.sub("[lien retiré]", text))).strip()
+    # Le lien, mais pas le guillemet ni l'accolade collés derrière : la réponse est parfois du JSON
+    text = LINK_RE.sub(lambda link: "[lien retiré]" + re.sub(r'^[^"}\]]+', "", link.group(0)), text)
+    return only_ours(re.sub(r"@(?=\w)", "", text)).strip()
 
 
 async def close() -> None:

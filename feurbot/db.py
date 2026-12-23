@@ -226,6 +226,7 @@ class Database:
         self._mods: set[int] = set()
         self._messages: dict[int, int] = {}  # messages écrits par personne (videur)
         self._points: dict[int, int] = {}  # points par personne (titres)
+        self._newest = 0  # le plus grand identifiant croisé : Telegram les distribue dans l'ordre
 
     def today(self, offset_days: int = 0) -> str:
         """Date du jour (fuseau du groupe) au format AAAA-MM-JJ."""
@@ -245,6 +246,8 @@ class Database:
         await self.conn.commit()
         async with self.conn.execute("SELECT user_id FROM mods") as cur:
             self._mods = {row["user_id"] for row in await cur.fetchall()}
+        async with self.conn.execute("SELECT MAX(user_id) AS id FROM users") as cur:
+            self._newest = (await cur.fetchone())["id"] or 0
 
     async def _upgrade(self) -> None:
         for table, column, kind in NEW_COLUMNS:
@@ -322,6 +325,7 @@ class Database:
             return None
 
         existing = await self.get_user(user.id)
+        self._newest = max(self._newest, user.id)
         self._messages[user.id] = (existing["message_count"] if existing else 0) + (1 if active else 0)
         self._points[user.id] = existing["points"] if existing else 0
         change = None
@@ -570,6 +574,22 @@ class Database:
         ) as cur:
             return await cur.fetchone()
 
+    async def deeds(self, admin_id: int, seconds: int) -> int:
+        """Personnes que ce membre de l'équipe a sorties du groupe depuis `seconds` secondes."""
+        async with self.conn.execute(
+            "SELECT COUNT(DISTINCT user_id) AS n FROM actions WHERE admin_id = ? AND action IN ('ban', 'kick') AND created_at > ?",
+            (admin_id, int(time.time()) - seconds),
+        ) as cur:
+            return (await cur.fetchone())["n"]
+
+    async def bouncer_record(self, days: int = 30) -> tuple[int, int]:
+        """(sanctions décidées par le videur seul, personnes que l'équipe a innocentées)."""
+        async with self.conn.execute(
+            "SELECT COALESCE(SUM(action = 'mute' AND reason LIKE 'videur%'), 0) AS done, COALESCE(SUM(action = 'trust'), 0) AS wrong"
+            " FROM actions WHERE created_at > ?", (int(time.time()) - days * 86400,),
+        ) as cur:
+            return tuple(await cur.fetchone())
+
     async def recent_sanctions(self, limit: int) -> list[aiosqlite.Row]:
         placeholders = ",".join("?" * len(SANCTIONS))
         async with self.conn.execute(
@@ -617,9 +637,10 @@ class Database:
         async with self.conn.execute("SELECT * FROM warns WHERE id = ?", (warn_id,)) as cur:
             return await cur.fetchone()
 
-    async def user_warns(self, user_id: int) -> list[aiosqlite.Row]:
+    async def user_warns(self, user_id: int, days: int = 30) -> list[aiosqlite.Row]:
+        """Ceux qui comptent encore : un warn s'oublie au bout d'un mois (l'historique, lui, le garde)."""
         async with self.conn.execute(
-            "SELECT * FROM warns WHERE user_id = ? ORDER BY created_at, id", (user_id,)
+            "SELECT * FROM warns WHERE user_id = ? AND created_at > ? ORDER BY created_at, id", (user_id, int(time.time()) - days * 86400)
         ) as cur:
             return list(await cur.fetchall())
 
@@ -680,6 +701,10 @@ class Database:
     def messages_of(self, user_id: int) -> int | None:
         """Messages écrits depuis toujours ; None si la personne n'a pas encore été vue depuis le démarrage."""
         return self._messages.get(user_id)
+
+    def is_recent(self, user_id: int) -> bool:
+        """Compte Telegram de moins de huit mois environ. Au 23/12/2026 : 48 % de sanctionnés parmi eux, 13 % chez les anciens."""
+        return user_id > self._newest - 500_000_000
 
     def mod_ids(self) -> set[int]:
         return set(self._mods)
@@ -887,6 +912,12 @@ class Database:
             "SELECT * FROM (SELECT * FROM chat_log WHERE id > ? ORDER BY id DESC LIMIT ?) ORDER BY id", (after_id, limit)
         ) as cur:
             return list(await cur.fetchall())
+
+    async def said_in(self, message_id: int) -> str | None:
+        """Ce que disait ce message, s'il date de moins de 48 h."""
+        async with self.conn.execute("SELECT text FROM chat_log WHERE message_id = ?", (message_id,)) as cur:
+            row = await cur.fetchone()
+        return row["text"] if row else None
 
     async def last_line_of(self, user_id: int) -> int:
         async with self.conn.execute("SELECT MAX(id) AS id FROM chat_log WHERE user_id = ?", (user_id,)) as cur:

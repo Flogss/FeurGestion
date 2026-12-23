@@ -18,7 +18,7 @@ from .handlers import antiflood, memoire, videur
 from .handlers.reglages import is_on
 from .moteur import pulse
 from .targets import Target
-from .utils import is_command
+from .utils import is_command, said
 
 log = logging.getLogger(__name__)
 
@@ -89,24 +89,6 @@ class Usage(BaseMiddleware):
 Handler = Callable[[Message, dict[str, Any]], Awaitable[Any]]
 
 
-def _journal_line(message: Message) -> str | None:
-    """Ce qu'on garde d'un message pour le résumé du soir : le texte, ou une petite étiquette pour les médias."""
-    if message.sticker:
-        label = f"[sticker {message.sticker.emoji or ''}]".replace(" ]", "]")
-    elif message.photo:
-        label = "[photo]"
-    elif message.animation:
-        label = "[GIF]"
-    elif message.video or message.video_note:
-        label = "[vidéo]"
-    elif message.voice:
-        label = "[vocal]"
-    else:
-        label = ""
-    content = f"{label} {message.text or message.caption or ''}".strip()
-    return content[:400] or None
-
-
 class GroupMiddleware(BaseMiddleware):
     """Avant les commandes, pour chaque message du groupe : qui parle, a-t-il le droit, puis on compte son message.
 
@@ -134,8 +116,10 @@ class GroupMiddleware(BaseMiddleware):
         """Mémorise toutes les personnes vues (pseudo -> ID, anciens noms) : `/ban @pseudo` en dépend."""
         if not message.sender_chat:
             change = await self.db.track_user(message.from_user, active=False)
-            if change and await is_on(self.db, "sangmata"):
-                await self._announce(message, change, bot)
+            if change:
+                await videur.double(message.from_user, bot, self.db, self.cfg)
+                if await is_on(self.db, "sangmata"):
+                    await self._announce(message, change, bot)
 
         reply = message.reply_to_message
         if reply and reply.from_user and not reply.sender_chat:
@@ -159,7 +143,7 @@ class GroupMiddleware(BaseMiddleware):
         if user.is_bot:
             return
         pulse.hear(user.id)
-        line, reply = _journal_line(message), message.reply_to_message
+        line, reply = said(message), message.reply_to_message
         if line and user.id not in await memoire.forgotten(self.db):
             to = reply.from_user.id if reply and reply.from_user else None
             await self.db.add_chat_line(user.id, user.first_name, line, message.message_id, to)

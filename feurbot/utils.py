@@ -45,6 +45,7 @@ ACTION_LABELS = {
     "jail": "🎮 Mute de jeu",
     "mod": "🛡 Nommé modo",
     "unmod": "🛡 Plus modo",
+    "trust": "✅ Vérifié",
     "join": "📥 Arrivée",
     "leave": "👢 Départ",
 }
@@ -67,6 +68,48 @@ def on_cooldown(key: str, seconds: float) -> bool:
 def is_command(message: Message) -> bool:
     text = message.text or message.caption or ""
     return len(text) > 1 and text[0] in PREFIXES and text[1].isalpha()
+
+
+def said(message: Message) -> str | None:
+    """Ce qu'on garde d'un message (résumé du soir, preuve d'une sanction) : son texte, ou une petite étiquette pour les médias."""
+    if message.sticker:
+        label = f"[sticker {message.sticker.emoji or ''}]".replace(" ]", "]")
+    elif message.photo:
+        label = "[photo]"
+    elif message.animation:
+        label = "[GIF]"
+    elif message.video or message.video_note:
+        label = "[vidéo]"
+    elif message.voice:
+        label = "[vocal]"
+    else:
+        label = ""
+    return f"{label} {message.text or message.caption or ''}".strip()[:400] or None
+
+
+# Ce que dit Telegram -> ce que ça veut dire. Le reste est montré tel quel.
+_REFUSALS = {
+    "not enough rights": "Il me manque un droit d'admin pour ça.",
+    "need administrator rights": "Il me manque un droit d'admin pour ça.",
+    "chat_admin_required": "Il me manque un droit d'admin pour ça.",
+    "is an administrator": "C'est un admin du groupe.",
+    "can't remove chat owner": "C'est le créateur du groupe.",
+    "can't restrict self": "Me sanctionner, moi ? Jamais.",
+    "participant_id_invalid": "Telegram ne connaît pas cette personne ici.",
+    "user not found": "Telegram ne connaît pas cette personne ici.",
+    "user_id_invalid": "Telegram ne connaît pas cette personne ici.",
+    "message to delete not found": "Déjà effacé, ou trop vieux.",
+    "message can't be deleted": "Déjà effacé, ou trop vieux.",
+    "message to pin not found": "Ce message n'existe plus.",
+    "message to unpin not found": "Rien n'est épinglé.",
+    "too many requests": "Telegram demande de ralentir. Réessaie dans un instant.",
+}
+
+
+def explain(exc: TelegramAPIError) -> str:
+    """L'erreur de Telegram, en français quand on la connaît."""
+    known = next((text for sign, text in _REFUSALS.items() if sign in exc.message.lower()), None)
+    return f"❌ {known or f'Telegram : {escape(exc.message)}'}"
 
 
 async def drop(message: Message) -> None:
@@ -165,8 +208,12 @@ async def edit(callback: CallbackQuery, text: str, reply_markup: InlineKeyboardM
 async def notify_staff(
     bot: Bot, cfg: Config, db: Database, text: str,
     reply_markup: InlineKeyboardMarkup | None = None, evidence: tuple[int, int] | None = None,
-) -> None:
-    """Alerte à traiter : en privé à chaque admin et modo, avec les boutons (et le message en cause, transféré)."""
+) -> list[tuple[int, int]]:
+    """Alerte à traiter : en privé à chaque admin et modo, avec les boutons (et le message en cause, transféré).
+
+    Retourne les cartes envoyées, (chat, message), pour les fermer partout dès que quelqu'un a tranché.
+    """
+    cards = []
     for user_id in {*cfg.admin_ids, *db.mod_ids()}:
         try:
             if evidence:
@@ -174,9 +221,10 @@ async def notify_staff(
         except TelegramAPIError:
             pass  # message déjà effacé : la carte suffit
         try:
-            await bot.send_message(user_id, text, reply_markup=reply_markup)
+            cards.append((user_id, (await bot.send_message(user_id, text, reply_markup=reply_markup)).message_id))
         except TelegramAPIError:
             log.info("Alerte non reçue par %s (n'a jamais ouvert le bot en privé)", user_id)
+    return cards
 
 
 async def group_admin_ids(bot: Bot, cfg: Config) -> frozenset[int]:

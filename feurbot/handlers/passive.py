@@ -19,7 +19,7 @@ from .notes import send_note
 from .profil import update_title
 from .recompenses import progress
 from .reglages import is_on
-from .tools import report
+from .tools import report, summon
 
 log = logging.getLogger(__name__)
 
@@ -43,8 +43,8 @@ async def on_message(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     if row:
         await send_note(message, row, bot, cfg)
         return
-    if ADMIN_CALL.search(text) and message.reply_to_message:
-        if await report(message, bot, db, cfg):
+    if ADMIN_CALL.search(text):
+        if await (report if message.reply_to_message else summon)(message, bot, db, cfg):
             await react(message, "🫡")
         return
     reading = moteur.read(text)

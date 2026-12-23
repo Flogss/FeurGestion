@@ -17,7 +17,7 @@ os.environ.pop("GROQ_API_KEY", None)
 
 from feurbot import ai, moteur, utils  # noqa: E402
 from feurbot.handlers import (  # noqa: E402
-    antiflood, chasse, erreurs, evenements, games, ia, imposteur, moderation, proces, profil, welcome,
+    antiflood, chasse, erreurs, evenements, games, ia, imposteur, moderation, proces, profil, raid, videur, welcome,
 )
 
 BOSS = {"id": 1111111111, "is_bot": False, "first_name": "Flo", "username": "flo"}
@@ -27,6 +27,7 @@ HOUR, DAY = 3600, 86400
 def reset(w):
     """Mémoire vive remise à neuf entre deux tests (la base, elle, garde tout : chaque test a ses propres gens)."""
     for state in (utils._cooldowns, antiflood._recent, antiflood._strikes, moderation.silenced, moderation._undone,
+                  moderation._cards, moderation.suspects, moderation.witnesses, videur._pasted, raid._arrivals,
                   ia._threads, ia._burns, ai._left, games._barrel, games._duels, profil._tagged, profil._sent, profil._avatars, w.session.shown,
                   chasse._hunts, chasse._answered, chasse._falls, chasse._victims, moteur._decks, moteur._drawn, moteur._auras,
                   evenements._wild, evenements._caught, evenements._riddles, evenements._letters, welcome._greeted, proces._case, imposteur._games,

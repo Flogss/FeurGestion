@@ -16,7 +16,7 @@ from ..db import Database
 from ..filters import IsAdmin
 from ..targets import Target
 from ..univers import CREATIONS, duo
-from ..utils import PREFIXES, expandable, on_cooldown, shorten, whisper_to
+from ..utils import PREFIXES, expandable, explain, on_cooldown, shorten, whisper_to
 from .collection import first
 from .recompenses import ALBUM, progress
 from .reglages import is_on
@@ -182,7 +182,7 @@ async def _save_with_preview(message: Message, conf: dict, text: str, bot: Bot, 
     try:
         await _preview(message, conf, text, bot, cfg)
     except TelegramBadRequest as exc:
-        await message.reply(f"❌ Telegram : {escape(exc.message)}")
+        await message.reply(explain(exc))
         return False
     await db.set_setting("welcome", conf)
     return True

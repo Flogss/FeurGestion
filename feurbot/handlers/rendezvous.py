@@ -23,7 +23,7 @@ from ..config import Config
 from ..db import Database
 from ..filters import IsAdmin
 from ..targets import Target
-from ..utils import PREFIXES, every_day, shorten, whisper
+from ..utils import PREFIXES, every_day, explain, shorten, whisper
 from .memoire import ago, forgotten, quotable, worth
 from .recompenses import progress
 from .reglages import is_on
@@ -190,6 +190,6 @@ async def cmd_publish(message: Message, command: CommandObject, bot: Bot, db: Da
     try:
         done = await KINDS[kind](bot, db, cfg)
     except TelegramAPIError as exc:
-        await whisper(message, f"❌ Telegram : {exc.message}")
+        await whisper(message, explain(exc))
     else:
         await whisper(message, "✅ Publié" if done else "Pas encore de quoi en faire un. Laisse-les parler un peu.")

@@ -70,7 +70,7 @@ async def _speeches(accused: str, reason: str, db: Database) -> tuple[str, str]:
         try:
             raw = await ai.complete(
                 [{"role": "system", "content": SCRIPT}, {"role": "user", "content": f"Accusé : {accused}\nMotif : {reason}"}],
-                2000, response_format={"type": "json_object"}, reasoning_effort="medium",
+                2000, ai.CHAT_MODELS, response_format={"type": "json_object"}, reasoning_effort="medium",
             )
             said = json.loads(raw)
             return tuple(escape(shorten(str(said[side]).strip(' "«»'), 200)) for side in ("defense", "accusation"))

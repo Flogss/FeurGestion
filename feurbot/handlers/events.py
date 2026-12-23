@@ -13,6 +13,7 @@ from ..db import Database, full_name
 from ..filters import InManagedChat
 from ..targets import Target, target_from_id
 from ..utils import drop, forget_admins, format_date, format_duration, group_admin_ids, in_chat, send_log
+from . import raid, videur
 from .welcome import greet
 
 log = logging.getLogger(__name__)
@@ -79,7 +80,9 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
         log.info("Arrivée de %s (%s)", user.id, via)
         try:
             if not user.is_bot:
-                await greet(user, bot, db, cfg)
+                if not await raid.arrival(user, bot, db, cfg):
+                    await greet(user, bot, db, cfg)
+                await videur.double(user, bot, db, cfg)
             elif not actor.is_bot and actor.id not in await group_admin_ids(bot, cfg) and not await db.is_mod(actor.id):  # is_bot : admin anonyme
                 await bot.ban_chat_member(cfg.chat_id, user.id)
                 await send_log(bot, cfg, f"🤖 {Target.from_user(user).label} mis dehors : ajouté par {Target.from_user(actor).label}")

@@ -65,15 +65,18 @@ PAGES = {
         "<b>Le groupe</b>\n\n"
         "/souvenir — les phrases qui ont fait réagir\n"
         "/report <i>en réponse</i> — prévenir l'équipe, discrètement\n"
+        "<code>@admin</code> — l'appeler, même sans répondre à personne\n"
         f"/notes — les notes du groupe\n\n{MUSIC}"
     ), (("Un souvenir", "mem:autre:0"), ("Mes données", "mem:moi"))),
 }
 STAFF = (
     "<b>🛡 Équipe</b>\nEn réponse, ou avec <i>@pseudo</i>\n\n"
     "/mute · /ban <i>[1h] [raison]</i> — /demute · /deban\n"
-    "/warn · /kick <i>[raison]</i> — 3 warns : mute 24 h\n"
+    "/warn · /kick <i>[raison]</i> — 3 warns en un mois : mute 24 h\n"
     "/info — la fiche · /logs — les sanctions\n"
-    "/del · /purge · /pin · /unpin"
+    "/del · /purge · /pin · /unpin\n\n"
+    "Les alertes arrivent en privé, chez toute l'équipe : le premier qui tranche les ferme.\n"
+    "Le bot ne mute jamais quelqu'un sur le seul avis de l'IA. S'il hésite, il te demande."
 )
 ADMIN = (
     "\n\n<b>👑 Admin</b>\n"
@@ -101,7 +104,7 @@ DETAILS = {
     "souvenir": "Un message qui fait réagir plusieurs personnes entre ici et peut revenir plus tard. « Mes données » montre ce que je garde de toi, et l'efface.",
     "ia": "Le plus simple : écris « feurbot » dans ta phrase, ou réponds à un de mes messages. <code>/ia question</code> marche aussi.",
     "clash": "Réponds à quelqu'un avec /clash. Je lis ses derniers messages et je fais le reste. La cible a droit à une réplique.",
-    "report": "Réponds au message avec /report (ou @admin). L'équipe le reçoit en privé, avec les boutons pour agir.",
+    "report": "Réponds au message avec /report (ou @admin). L'équipe le reçoit en privé. Si trois habitués signalent le même message, il part tout de suite.",
     "notes": "Écris <code>#nom</code> pour sortir une note.",
 }
 

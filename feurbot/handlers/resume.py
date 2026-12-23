@@ -15,7 +15,7 @@ from ..config import Config
 from ..db import Database
 from ..filters import IsAdmin
 from ..univers import EMOJIS
-from ..utils import PREFIXES, every_day, whisper
+from ..utils import PREFIXES, every_day, explain, whisper
 from . import memoire
 from .reglages import is_on
 
@@ -117,6 +117,6 @@ async def cmd_publish(message: Message, bot: Bot, db: Database, cfg: Config) -> 
     except ai.AIError:
         await whisper(message, "🤖 L'IA fait la sieste, réessaie dans un instant.")
     except TelegramAPIError as exc:
-        await whisper(message, f"❌ Telegram : {exc.message}")
+        await whisper(message, explain(exc))
     else:
         await whisper(message, "✅ Publié" if done else "📰 Rien à résumer depuis le dernier.")

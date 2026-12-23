@@ -12,7 +12,7 @@ from .. import ai
 from ..commands import PUBLIC
 from ..config import Config
 from ..db import Database
-from ..utils import background, edit, expandable
+from ..utils import background, edit, expandable, explain
 from . import chasse, evenements, rendezvous
 from .backup import send_backup
 from .erreurs import recent
@@ -47,10 +47,12 @@ async def _numbers(db: Database, cfg: Config) -> str:
     asleep = [f"/{name}" for name, _ in PUBLIC if f"/{name}" not in commands]
     others = [f"{name.partition(':')[2]} {n}" for name, n in uses.items() if name.startswith(("bouton:", "événement:"))]
     messages, people = await db.day_activity()
+    thrown, wrong = await db.bouncer_record()
     lines = [
         "<b>📊 Données</b>",
         f"Aujourd'hui : {messages} messages, {people} personnes",
         f"IA : {min(today.get('ia', 0), ai.PER_DAY)}/{ai.PER_DAY} demandes · videur {min(today.get('ia:videur', 0), AI_PER_DAY)}/{AI_PER_DAY}",
+        f"Videur, 30 jours : {thrown} mutes, {wrong} personnes innocentées par l'équipe",
         f"Pannes depuis le démarrage : {len(recent) or 'aucune'}",
     ]
     details = [f"<b>Commandes, {DAYS} jours</b>", " · ".join(f"{name} {n}" for name, n in commands.items()) or "rien encore"]
@@ -93,7 +95,7 @@ async def _do(choice: str, callback: CallbackQuery, bot: Bot, db: Database, cfg:
     except ai.AIError:
         return "L'IA fait la sieste, réessaie dans un instant." if ai.enabled() else "Pas de clé d'IA."
     except TelegramAPIError as exc:
-        return f"Telegram : {exc.message}"[:190]
+        return explain(exc)[:190]
     if choice == "oublier":
         await db.erase_memory()
         log.warning("Mémoire du groupe effacée par %s", callback.from_user.id)

@@ -233,7 +233,8 @@ async def test_mute_boutons_de_duree(w):
     victim, member = await w.person("Victime"), await w.person("Membre")
     await w.say(BOSS, f".mute {victim['id']}")
     assert w.of("RestrictChatMember")[0].until_date is None and "définitif" in w.public()[0]
-    assert list(w.buttons()) == ["1 h", "24 h", "7 j", "🆓 Annuler"]
+    notice = next(call for call in w.of("SendMessage") if call.chat_id == CHAT)
+    assert [b.text for b in sum(notice.reply_markup.inline_keyboard, [])] == ["1 h", "24 h", "7 j", "🆓 Annuler"]
     await w.press(member, "24 h")
     assert w.alerts() and not w.of("RestrictChatMember"), "un membre a changé la durée"
     await w.press(BOSS, "24 h")
@@ -532,7 +533,7 @@ async def test_videur_ia(w):
         assert len(w.of("RestrictChatMember")) == 1 and near(w.of("RestrictChatMember")[0].until_date, DAY)
         cards = [text for text in w.whispers(BOSS) if "Videur" in text]
         assert len(cards) == 1 and "vente" in cards[0] and "weed livraison" in cards[0], "une seule alerte par rafale"
-        assert any("Videur" in text for text in w.whispers(modo)) and "libère" in w.whispers(seller)[0] and not w.public()
+        assert any("Videur" in text for text in w.whispers(modo)) and "L'équipe vérifie" in w.whispers(seller)[0] and not w.public()
         assert w.db.messages_of(seller["id"]) == 0
         await w.press(modo, "Libérer")
         assert w.of("RestrictChatMember")[0].permissions.can_send_messages
@@ -1237,6 +1238,7 @@ async def main() -> int:
     tests = [(name, test) for name, test in everything.items() if not wanted or any(k in name for k in wanted)][PART::PARTS]
     for name, test in tests:
         reset(w)
+        await db.count_use("événement:légende")  # déjà tirée : pas de mot doux surprise au milieu d'un autre test
         complaints.heard.clear()
         try:
             await test(w)
