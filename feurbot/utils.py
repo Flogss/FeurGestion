@@ -90,6 +90,14 @@ async def whisper(message: Message, text: str, reply_markup: InlineKeyboardMarku
         delete_later(message.bot, sent.chat.id, sent.message_id, 20)
 
 
+async def too_fast(message: Message, key: str, seconds: float) -> bool:
+    """Délai entre deux usages d'une commande. On le dit à la personne, et à elle seule : un bot muet passe pour cassé."""
+    if not on_cooldown(key, seconds):
+        return False
+    await whisper(message, "⏳ Doucement, réessaie dans un instant.")
+    return True
+
+
 async def edit(callback: CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
     """Modifie le message d'un bouton, éphémère ou non. Le même contenu deux fois (double clic) ne fait rien."""
     message = callback.message
@@ -162,16 +170,17 @@ def delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -> None:
 
 async def every_day(hour: int, cfg: Config, job: Callable[[], Awaitable]) -> None:
     """Tourne en fond : lance `job` chaque jour à `hour` h (heure du groupe). Une erreur n'arrête jamais la boucle."""
+    now = datetime.now(cfg.tz)
+    next_run = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if next_run <= now:
+        next_run += timedelta(days=1)
     while True:
-        now = datetime.now(cfg.tz)
-        next_run = now.replace(hour=hour, minute=0, second=0, microsecond=0)
-        if next_run <= now:
-            next_run += timedelta(days=1)
         await asyncio.sleep(next_run.timestamp() - time.time())  # en secondes réelles : juste aussi au changement d'heure
         try:
             await job()
         except Exception:
             log.exception("Tâche de %s h : échec", hour)
+        next_run += timedelta(days=1)  # à partir de l'heure prévue : un réveil en avance ne publie pas deux fois
 
 
 def in_chat(member) -> bool:

@@ -1,16 +1,14 @@
 """Emojis de la marque dans tous les messages du bot.
 
-Chaque emoji ordinaire qui a son icône FeurBot (assets/emoji.json) ou, à défaut, un équivalent dans le catalogue du
+Chaque emoji ordinaire qui a son objet vivant (assets/univers.json) ou, à défaut, un équivalent dans le catalogue du
 site part en <tg-emoji>, dans le texte et les légendes en HTML (pas dans le code ni les liens). Boutons : l'emoji du
 début devient leur icône. Si Telegram refuse le message converti, il repart aussitôt avec les emojis ordinaires.
 """
 
 import asyncio
-import json
 import logging
 import re
 import time
-from pathlib import Path
 
 from aiogram import Bot
 from aiogram.client.default import Default
@@ -21,6 +19,7 @@ from aiogram.methods.base import TelegramType
 from aiogram.types import InlineKeyboardMarkup
 
 from . import site
+from .univers import UNIVERS, tag
 
 log = logging.getLogger(__name__)
 
@@ -32,20 +31,9 @@ _SKIP = {"code", "pre", "a", "tg-emoji"}
 _state: dict = {"at": float("-inf"), "map": {}, "pattern": None, "task": None}
 
 
-PACK = json.loads((Path(__file__).parent / "assets" / "emoji.json").read_text())
-
-
-def _tuiles(ids: list[str]) -> str:
-    return "".join(f'<tg-emoji emoji-id="{emoji_id}">🟥</tg-emoji>' for emoji_id in ids)
-
-
-FEUR = _tuiles(PACK["lettres"])  # le mot sur une ligne
-GRAND_FEUR = "\n".join(_tuiles(ligne) for ligne in PACK["grand"])  # 24 tuiles : le mot en géant
-
-
 def set_map(site_map: dict[str, str]) -> None:
-    """Emoji ordinaire (sans U+FE0F) → identifiant d'emoji premium. Les icônes FeurBot passent avant celles du site."""
-    mapping = _state["map"] = {**site_map, **PACK["icones"]}
+    """Emoji ordinaire (sans U+FE0F) → identifiant d'emoji premium. Les objets FEUR passent avant ceux du site."""
+    mapping = _state["map"] = {**site_map, **UNIVERS["icones"]}
     keys = sorted(mapping, key=len, reverse=True)
     # U+FE0F facultatif après chaque caractère ; jamais un morceau de séquence (ZWJ, couleur de peau).
     alternatives = "|".join("".join(re.escape(ch) + "\ufe0f?" for ch in key) for key in keys)
@@ -65,7 +53,7 @@ def convert(html: str) -> tuple[str, int]:
         if count >= MAX_PER_MESSAGE:
             return match.group(0)
         count += 1
-        return f'<tg-emoji emoji-id="{_state["map"][match.group(0).replace(VS16, "")]}">{match.group(0)}</tg-emoji>'
+        return tag(_state["map"][match.group(0).replace(VS16, "")], match.group(0))
 
     for token in _TAG.split(html):
         if token.startswith("<") and token.endswith(">"):

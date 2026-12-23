@@ -10,7 +10,7 @@ import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from effets import EAU, OR, etoile, goutte, lunettes_pixel, vole
 from lottie import KAPPA, TAU, D, G, Grad, P, build, capsule, coupe, ell, mix, move, osc, tgs, vertical
@@ -282,6 +282,10 @@ if __name__ == "__main__":
         print(f"{len(poids)} cases, {sum(poids.values()) // 1024} Ko, la plus lourde {max(poids.values()) / 1024:.1f} Ko")
         _assemble((0, 240)).save(SORTIE / "mega-statique.png")
         _assemble((0, 64)).save(SORTIE / "mega-sticker.webp", lossless=True)
+        # La case vide du FEUR écrit avec des personnages : une braise éteinte, pour que les colonnes restent alignées
+        braise = Image.new("RGBA", (800, 800), (159, 18, 57, 0))
+        ImageDraw.Draw(braise).ellipse((345, 345, 455, 455), fill=(159, 18, 57, 120))
+        braise.resize((100, 100), Image.LANCZOS).save(SORTIE / "vide.png")
         # Sticker vidéo : 512 de large, 30 images par seconde, 3 s au plus, 256 Ko au plus, sans son, fond transparent
         vues = b"".join(v.tobytes() for v in equipe.map(_assemble, [(2 * n, 64) for n in range(89)]))
     for debit in (440, 390, 340, 290):  # la transparence compte en plus : on baisse jusqu'à passer sous la limite

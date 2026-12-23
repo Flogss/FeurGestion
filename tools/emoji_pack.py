@@ -20,7 +20,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "emoji"
-IDS = ROOT / "feurbot" / "assets" / "emoji.json"
+IDS = ROOT / "tools" / "emoji-v1.json"
 FONT = str(ROOT / "feurbot" / "assets" / "Geist-Black.ttf")
 
 NOIR, BLANC = (8, 5, 5), (247, 241, 241)

@@ -18,6 +18,8 @@ from .db import Database
 log = logging.getLogger(__name__)
 
 PUBLIC = [
+    ("emojis", "Les emojis et stickers FEUR, animés"),
+    ("mega", "Le Mega FEUR, en géant"),
     ("flocko", "Ton taux de flocko, toutes les 12 h"),
     ("profil", "Ta carte : titre, messages, records"),
     ("top", "Les classements"),
@@ -56,7 +58,7 @@ ADMIN = [
     ("backup", "Recevoir une sauvegarde"),
 ]
 # Telegram n'affiche ces commandes qu'à la personne qui les tape. Pas celles qui s'utilisent en réponse à un message.
-PRIVATE = {"quoi", "notes", "help", "logs", "reglages"}
+PRIVATE = {"emojis", "quoi", "notes", "help", "logs", "reglages"}
 
 
 def _commands(*groups) -> list[BotCommand]:

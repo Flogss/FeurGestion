@@ -8,7 +8,7 @@ from datetime import datetime
 from aiogram import Bot, Router
 from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.types import InputPollOption, Message
 
 from .. import ai
@@ -125,13 +125,13 @@ async def poll_loop(bot: Bot, db: Database, cfg: Config) -> None:
 
 
 @router.message(Command("resume", "résumé", "recap", "sondage", prefix=PREFIXES, ignore_case=True), IsAdmin())
-async def cmd_publish(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
+async def cmd_publish(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
     if not ai.enabled():
         await whisper(message, "🤖 Pas de clé d'IA.")
         return
     await bot.send_chat_action(message.chat.id, ChatAction.TYPING)
     try:
-        if "sondage" in message.text.split()[0].lower():
+        if command.command.lower() == "sondage":
             await post_poll(bot, db, cfg)
         elif not await post_summary(bot, db, cfg):
             await whisper(message, "📰 Rien à résumer depuis le dernier.")

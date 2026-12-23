@@ -3,7 +3,7 @@
 import random
 import re
 
-from .premium import FEUR, GRAND_FEUR
+from .univers import FEUR, emoji
 
 # Petite phrase ajoutée sous les messages du bot, selon la situation
 QUIPS = {
@@ -50,7 +50,10 @@ QUIPS = {
 }
 
 # Dernier mot du message -> chute. Le « quoi » répond toujours, le reste une fois sur quatre.
-QUOI_ANSWERS = [FEUR, FEUR, FEUR, FEUR, GRAND_FEUR, "feur. Désolé, c'est plus fort que moi.", "quoicoubeh"]
+QUOI_ANSWERS = [
+    FEUR, FEUR, FEUR, FEUR, "feur. Désolé, c'est plus fort que moi.",
+    f"{emoji('quoi')} → {emoji('bonk')}", f"coif<b>feur</b> {emoji('coiffe')}",
+]
 FEUR_RULES = [
     (re.compile(r"(?:quoi+|koi+|kwa+|quoa+|koa+)"), QUOI_ANSWERS),
     (re.compile(r"pourquoi+"), ["pour feur"]),

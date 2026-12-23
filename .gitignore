@@ -5,3 +5,4 @@ data/
 *.db-*
 .env
 build/
+.DS_Store

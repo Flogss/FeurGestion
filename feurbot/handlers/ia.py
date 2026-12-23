@@ -13,9 +13,9 @@ from ..config import Config
 from ..db import Database
 from ..filters import IsMember
 from ..jokes import insult
-from ..premium import FEUR
+from ..univers import FEUR
 from ..targets import Target, reply_error, resolve_target
-from ..utils import PREFIXES, on_cooldown, whisper
+from ..utils import PREFIXES, too_fast, whisper
 from .reglages import is_on
 from .resume import transcript
 
@@ -57,7 +57,7 @@ async def _refusal(message: Message, db: Database) -> str | None:
 
 
 async def _answer(message: Message, history: list[dict], bot: Bot, db: Database) -> None:
-    if on_cooldown(f"ia:{message.from_user.id}", COOLDOWN):
+    if await too_fast(message, f"ia:{message.from_user.id}", COOLDOWN):
         return
     refusal = await _refusal(message, db)
     if refusal:
@@ -122,7 +122,7 @@ async def cmd_clash(message: Message, command: CommandObject, bot: Bot, db: Data
         await reply_error(message, error)
         return
     target = target or Target.from_user(message.from_user)  # sans cible, tu l'as cherché
-    if on_cooldown(f"clash:{message.from_user.id}", COOLDOWN) or on_cooldown(f"clashed:{target.id}", 60):
+    if await too_fast(message, f"clash:{message.from_user.id}", COOLDOWN) or await too_fast(message, f"clashed:{target.id}", 60):
         return
     joke = None
     if message.chat.id == cfg.chat_id and await _refusal(message, db) is None:

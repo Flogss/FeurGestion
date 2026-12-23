@@ -70,7 +70,8 @@ def to_html(text: str, limit: int = 3500) -> str:
     """Le modèle écrit en Markdown : on garde le gras et l'italique, le reste en texte brut."""
     text = escape(text[:limit], quote=False)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text, flags=re.S)
-    return re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", text)
+    # Jamais par-dessus une balise : « **a *b** c* » donnerait un HTML que Telegram refuse, donc pas de réponse du tout
+    return re.sub(r"(?<![\w*])\*(?!\s)([^<>\n]+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", text)
 
 
 async def ask(messages: list[dict], name: str, context: str) -> str:

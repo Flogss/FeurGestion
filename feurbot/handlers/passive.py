@@ -13,6 +13,7 @@ from ..filters import InManagedChat
 from ..jokes import FEUR_TITLES, analyze
 from ..targets import Target
 from ..utils import on_cooldown
+from .emojis import answer_quoi
 from .ia import answer_call, continue_thread, is_ai_reply, is_called
 from .notes import send_note
 from .profil import update_title
@@ -75,4 +76,7 @@ async def _feur(message: Message, text: str, db: Database) -> None:
             f"🎖 {Target.from_user(message.from_user).mention} devient <b>{FEUR_TITLES[count]}</b> · {count} « quoi »"
         )
     elif result.answer and not on_cooldown(f"feur:{message.chat.id}", 10):
-        await message.reply(result.answer)
+        if result.is_quoi:
+            await answer_quoi(message, result.answer)
+        else:
+            await message.reply(result.answer)

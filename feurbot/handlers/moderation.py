@@ -34,6 +34,7 @@ from ..utils import (
     format_duration,
     in_chat,
     message_link,
+    on_cooldown,
     send_log,
     split_duration,
     whisper,
@@ -60,7 +61,7 @@ UNDO = {"ban": "unban", "mute": "unmute"}
 DAY = 86400
 WARN_LIMIT = 3  # le 3e warn mute 24 h et remet le compteur à zéro
 
-silenced: dict[int, float] = {}  # tout juste muté par un automatisme : on efface ce qui arrive encore (antiflood.check)
+silenced: dict[int, float] = {}  # tout juste muté ou banni : on efface ses messages déjà en route (antiflood.check)
 _undone: set[int] = set()  # sanctions déjà annulées : un double clic ne compte qu'une fois
 
 # Gestes des fiches (/info) et des alertes (/report, videur) : libellé, couleur du bouton
@@ -100,6 +101,8 @@ def undo_keyboard(action_id: int, action: str = "mute") -> InlineKeyboardMarkup:
 async def check_target(action: str, target: Target, admin_id: int, bot: Bot, cfg: Config, db: Database) -> str | None:
     if target.id == bot.id:
         return "🤖 Me sanctionner, moi ? Jamais."
+    if target.id == admin_id and admin_id not in cfg.admin_ids and action not in PUNISHMENTS:
+        return "❌ Demande à un admin."  # un modo ne lève pas sa propre sanction
     if action in PUNISHMENTS:
         if target.id == admin_id:
             return "❓ Te sanctionner toi-même ?"
@@ -125,6 +128,10 @@ async def check_target(action: str, target: Target, admin_id: int, bot: Bot, cfg
 
 
 async def apply_sanction(action: str, user_id: int, until: int | None, bot: Bot, cfg: Config) -> None:
+    if action in UNDO:
+        silenced[user_id] = time.monotonic() + 10
+    else:
+        silenced.pop(user_id, None)
     if action == "ban":
         await bot.ban_chat_member(cfg.chat_id, user_id, until_date=until)
     elif action == "kick":
@@ -136,7 +143,6 @@ async def apply_sanction(action: str, user_id: int, until: int | None, bot: Bot,
     elif action == "mute":
         await bot.restrict_chat_member(cfg.chat_id, user_id, MUTED, until_date=until, use_independent_chat_permissions=True)
     elif action == "unmute":
-        silenced.pop(user_id, None)
         # On rend les droits par défaut du groupe, pas plus
         chat = await bot.get_chat(cfg.chat_id)
         await bot.restrict_chat_member(
@@ -233,6 +239,14 @@ async def _staff_only(callback: CallbackQuery, db: Database, cfg: Config) -> boo
     return False
 
 
+async def _own_case(callback: CallbackQuery, user_id: int) -> bool:
+    """Un modo muet peut encore toucher les boutons : pas ceux de sa propre sanction."""
+    if callback.from_user.id != user_id:
+        return False
+    await callback.answer("❌ Demande à un admin.", show_alert=True)
+    return True
+
+
 @router.callback_query(F.data.startswith("dur:"))
 async def on_duration(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     """Boutons 1 h / 24 h / 7 j sous un mute : la durée repart de maintenant."""
@@ -242,6 +256,8 @@ async def on_duration(callback: CallbackQuery, bot: Bot, db: Database, cfg: Conf
     row = await db.get_action(int(action_id))
     if row is None or row["action"] != "mute" or row["id"] in _undone:
         await callback.answer("❌ Ce mute n'existe plus.", show_alert=True)
+        return
+    if await _own_case(callback, row["user_id"]):
         return
     until = int(time.time()) + int(seconds)
     try:
@@ -328,6 +344,8 @@ async def on_unwarn(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config
     if not await _staff_only(callback, db, cfg):
         return
     row = await db.get_warn(int(callback.data.removeprefix("unwarn:")))
+    if row and await _own_case(callback, row["user_id"]):
+        return
     if row is None or not await db.remove_warn(row["id"]):
         await callback.answer("❌ Déjà retiré.", show_alert=True)
         return
@@ -343,6 +361,9 @@ async def on_unwarn(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config
 @router.callback_query(F.data.startswith("act:"))
 async def on_gesture(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     if not await _staff_only(callback, db, cfg):
+        return
+    if on_cooldown(callback.data, 5):  # double clic, ou deux modos à la fois : un seul warn
+        await callback.answer()
         return
     _, gesture, user_id, message_id = callback.data.split(":")
     staff, target = callback.from_user, await target_from_id(int(user_id), bot, db, cfg)
@@ -368,4 +389,5 @@ async def on_gesture(callback: CallbackQuery, bot: Bot, db: Database, cfg: Confi
         await callback.answer(error[:200], show_alert=True)
         return
     await callback.answer()
-    await edit(callback, f"{callback.message.html_text}\n\n{done} · {Target.from_user(staff).mention}")
+    if isinstance(callback.message, Message):  # trop vieux : Telegram ne donne plus son contenu
+        await edit(callback, f"{callback.message.html_text}\n\n{done} · {Target.from_user(staff).mention}")

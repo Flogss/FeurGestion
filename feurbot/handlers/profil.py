@@ -22,7 +22,7 @@ from ..config import Config
 from ..db import Database, full_name
 from ..filters import IsMember
 from ..targets import Target, reply_error, resolve_target
-from ..utils import PREFIXES, format_duration, on_cooldown, whisper
+from ..utils import PREFIXES, format_duration, on_cooldown, too_fast, whisper
 
 log = logging.getLogger(__name__)
 
@@ -54,15 +54,13 @@ _sent: dict[tuple, str] = {}  # image déjà envoyée pour un contenu donné : o
 
 @router.message(Command("flocko", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_flocko(message: Message, db: Database) -> None:
-    row = await db.get_flocko(message.from_user.id)
-    now = int(time.time())
-    if row and now - row["last_at"] < ROLL_EVERY:
-        remaining = format_duration(ROLL_EVERY - (now - row["last_at"]))
-        await message.reply(f"🎯 <b>{row['last']} %</b> · ⏳ {remaining}")
-        return
     value = random.randint(0, 100)
-    await db.save_flocko(message.from_user.id, value)
-    await message.reply(f"🎯 <b>{value} %</b>")
+    if await db.save_flocko(message.from_user.id, value, ROLL_EVERY):
+        await message.reply(f"🎯 <b>{value} %</b>")
+        return
+    row = await db.get_flocko(message.from_user.id)
+    remaining = format_duration(max(1, row["last_at"] + ROLL_EVERY - int(time.time())))
+    await message.reply(f"🎯 <b>{row['last']} %</b> · ⏳ {remaining}")
 
 
 # --- Titres ---
@@ -83,14 +81,16 @@ async def update_title(message: Message, bot: Bot, db: Database, cfg: Config) ->
     """Affiche le titre à côté du nom. Une étiquette mise à la main n'est jamais remplacée."""
     user, messages = message.from_user, db.messages_of(message.from_user.id) or 0
     title, _ = title_of(messages)
-    if _tagged.get(user.id) != title:
-        _tagged[user.id] = title
-        if message.sender_tag != title and (message.sender_tag or "") in ("", *TITLES.values()):
-            try:
-                await bot.set_chat_member_tag(cfg.chat_id, user.id, title)
-            except TelegramAPIError as exc:
-                log.debug("Titre de %s non affiché : %s", user.id, exc)  # admins : Telegram le réserve à leur titre
-    if messages in TITLES and messages > 1:
+    known = _tagged.get(user.id)
+    if known == title:
+        return
+    _tagged[user.id] = title  # avant toute attente : deux messages collés n'annoncent pas deux fois le même titre
+    if message.sender_tag != title and (message.sender_tag or "") in ("", *TITLES.values()):
+        try:
+            await bot.set_chat_member_tag(cfg.chat_id, user.id, title)
+        except TelegramAPIError as exc:
+            log.debug("Titre de %s non affiché : %s", user.id, exc)  # admins : Telegram le réserve à leur titre
+    if messages > 1 and (known or messages in TITLES):
         await message.reply(f"🎖 {Target.from_user(user).mention} devient <b>{title}</b> · {messages} messages")
 
 
@@ -152,7 +152,7 @@ async def cmd_profil(message: Message, command: CommandObject, bot: Bot, db: Dat
         await reply_error(message, error)
         return
     target = target or Target.from_user(message.from_user)
-    if on_cooldown(f"profil:{message.from_user.id}", 5):
+    if await too_fast(message, f"profil:{message.from_user.id}", 5):
         return
     row = await db.get_user(target.id)
     messages = row["message_count"] if row else 0
@@ -224,7 +224,7 @@ async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | s
     Command("top", "topflocko", "flockotop", "feurboard", "classement", prefix=PREFIXES, ignore_case=True), IsMember()
 )
 async def cmd_top(message: Message, command: CommandObject, bot: Bot, db: Database) -> None:
-    if on_cooldown(f"top:{message.chat.id}", 5):
+    if await too_fast(message, f"top:{message.chat.id}", 5):
         return
     name = command.command.lower()
     board = await _board("flocko" if "flocko" in name else "feur" if "feur" in name else "messages", 1, bot, db)

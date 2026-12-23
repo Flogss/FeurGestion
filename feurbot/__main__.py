@@ -27,6 +27,7 @@ async def on_startup(bot: Bot, cfg: Config, db: Database) -> None:
     stats = await db.stats()
     log.info("Base %s : %s", db.path, ", ".join(f"{count} {table}" for table, count in stats.items()))
     await events.check_bot_rights(bot, cfg)
+    await events.check_mods(bot, db, cfg)
     await sync_commands(bot, cfg, db)
     for loop in (backup.backup_loop, resume.poll_loop, resume.summary_loop):
         task = asyncio.create_task(loop(bot, db, cfg))
@@ -47,7 +48,6 @@ async def main() -> None:
 
     cfg = load_config()
     db = Database(cfg.db_path, cfg.tz)
-    await db.connect()
 
     # orjson : lecture et écriture JSON bien plus rapides pour chaque échange avec Telegram
     session = AiohttpSession(json_loads=orjson.loads, json_dumps=lambda value: orjson.dumps(value).decode())
@@ -63,6 +63,7 @@ async def main() -> None:
     dp.shutdown.register(on_shutdown)
 
     try:
+        await db.connect()  # ici, pas plus haut : une panne avant ce `try` laisserait la base ouverte, donc le programme figé
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await db.close()

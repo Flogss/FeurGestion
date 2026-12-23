@@ -4,13 +4,14 @@ from html import escape
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import ChatMemberUpdated, Message
 
+from ..commands import set_mod_commands
 from ..config import Config
 from ..db import Database, full_name
 from ..filters import InManagedChat
-from ..targets import Target
+from ..targets import Target, target_from_id
 from ..utils import drop, forget_admins, format_date, format_duration, group_admin_ids, in_chat, send_log
 from .welcome import greet
 
@@ -28,6 +29,28 @@ def _until(member) -> int | None:
     return int(until.timestamp()) if until and until.timestamp() > 0 else None
 
 
+async def _lose_mod(user_id: int, by: int | None, bot: Bot, db: Database, cfg: Config) -> None:
+    """Comme un admin Telegram : sorti du groupe, un modo perd ses droits. Sinon il sanctionnerait encore, en privé avec le bot."""
+    if await db.remove_mod(user_id):
+        await db.add_action("unmod", user_id, by)
+        await set_mod_commands(bot, cfg, user_id, False)
+        await send_log(bot, cfg, f"🛡 {(await target_from_id(user_id, bot, db, cfg)).label} n'est plus modo : sorti du groupe")
+
+
+async def check_mods(bot: Bot, db: Database, cfg: Config) -> None:
+    """Au démarrage : ceux qui sont partis pendant que le bot ne regardait pas."""
+    for user_id in db.mod_ids():
+        try:
+            gone = not in_chat(await bot.get_chat_member(cfg.chat_id, user_id))
+        except TelegramBadRequest as exc:  # inconnu du groupe ; « chat not found » n'accuse personne
+            gone = any(word in exc.message.lower() for word in ("user", "member", "participant"))
+        except TelegramAPIError:
+            continue
+        if gone:
+            log.info("%s n'est plus modo : sorti du groupe", user_id)
+            await _lose_mod(user_id, None, bot, db, cfg)
+
+
 @router.message(InManagedChat(), F.new_chat_members)
 @router.message(InManagedChat(), F.left_chat_member)
 async def on_service_message(message: Message) -> None:
@@ -42,6 +65,8 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
     await db.track_user(user, active=False)
     if ChatMemberStatus.ADMINISTRATOR in (old.status, new.status):
         forget_admins()
+    if in_chat(old) and not in_chat(new):
+        await _lose_mod(user.id, actor.id, bot, db, cfg)
 
     if not in_chat(old) and in_chat(new):
         if event.invite_link:
@@ -55,7 +80,7 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
         try:
             if not user.is_bot:
                 await greet(user, bot, db, cfg)
-            elif actor.id not in await group_admin_ids(bot, cfg) and not await db.is_mod(actor.id):
+            elif not actor.is_bot and actor.id not in await group_admin_ids(bot, cfg) and not await db.is_mod(actor.id):  # is_bot : admin anonyme
                 await bot.ban_chat_member(cfg.chat_id, user.id)
                 await send_log(bot, cfg, f"🤖 {Target.from_user(user).label} mis dehors : ajouté par {Target.from_user(actor).label}")
         except TelegramAPIError as exc:

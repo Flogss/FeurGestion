@@ -90,7 +90,7 @@ async def resolve_target(
             return None, rest, UNKNOWN_USER
         return Target.from_row(row), rest, None
 
-    if first.isdigit() and len(first) >= 5:
+    if first.isdecimal() and 5 <= len(first) <= 15:
         return await target_from_id(int(first), bot, db, cfg), rest, None
 
     reply = message.reply_to_message

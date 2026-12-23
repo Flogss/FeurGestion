@@ -17,8 +17,8 @@ from aiogram.types import (
     UserProfilePhotos,
 )
 
-CHAT = -1003940270802
-BOT_ID = 9006812840
+CHAT = -1001234567890
+BOT_ID = 2222222222
 KINDS = {"member": ChatMemberMember, "administrator": ChatMemberAdministrator, "restricted": ChatMemberRestricted,
          "kicked": ChatMemberBanned, "left": ChatMemberLeft}
 TAGS = {"b", "i", "u", "s", "a", "code", "pre", "tg-emoji", "blockquote"}
@@ -195,15 +195,17 @@ class World:
         for data, text, markup in reversed(self.session.shown.values()):
             for button in sum(markup.inline_keyboard, []) if markup else []:
                 if label in button.text and button.callback_data:
-                    return await self.click(user, button.callback_data, {**data, "text": text or "carte"})
+                    shown = {**data, "text": text or "carte", "reply_markup": markup.model_dump(exclude_none=True)}
+                    return await self.click(user, button.callback_data, shown)
         raise AssertionError(f"pas de bouton « {label} »")
 
-    async def click(self, user, data, message=None):
+    async def click(self, user, data, message=None, forged=False):
+        """Appuie sur le bouton qui porte `data`. `forged` : aucun bouton ne le porte, un Telegram bricolé l'a inventé."""
+        message = message or self.message({"id": BOT_ID, "is_bot": True, "first_name": "FeurBot"}, "carte")
+        if not forged:
+            message = {"reply_markup": {"inline_keyboard": [[{"text": "bouton", "callback_data": data}]]}, **message}
         self.session.calls.clear()
-        await self.feed(callback_query={
-            "id": str(next(self._ids)), "from": user, "chat_instance": "ci", "data": data,
-            "message": message or self.message({"id": BOT_ID, "is_bot": True, "first_name": "FeurBot"}, "carte"),
-        })
+        await self.feed(callback_query={"id": str(next(self._ids)), "from": user, "chat_instance": "ci", "data": data, "message": message})
 
     async def change(self, user, before, after, by=None, **extra):
         """Changement de statut dans le groupe : arrivée, départ, ban à la main…"""

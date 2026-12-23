@@ -77,10 +77,10 @@ def _replacement(char: str) -> str:
 
 
 def clean_name(name: str) -> str:
-    """Retire les emojis et symboles que les polices ne savent pas dessiner (sinon : des carrés)."""
+    """Retire les emojis et symboles que les polices ne savent pas dessiner (sinon : des carrés), et les ratures (F̶l̶o̶)."""
     kept = [
-        _replacement(char) for char in name
-        if char not in "\u200d\ufe0f" and unicodedata.category(char) not in ("So", "Sk", "Cs", "Co", "Cn", "Cf")
+        _replacement(char) for char in unicodedata.normalize("NFC", name)
+        if char not in "\u200d\ufe0f" and unicodedata.category(char) not in ("So", "Sk", "Cs", "Co", "Cn", "Cf", "Mn", "Me")
     ]
     return " ".join("".join(kept).split()) or "Anonyme"
 
@@ -172,7 +172,9 @@ def _avatar(image: Image.Image, data: bytes | None, name: str, center, size: int
         except OSError:
             pass
     _shape(image, (x, y, x + size, y + size), size, (58, 12, 20))
-    _text(ImageDraw.Draw(image), center, clean_name(name)[0].upper(), int(size * 0.46), ROSE, "mm")
+    name = clean_name(name)
+    letter = next((char for char in name if char.isalnum()), name[0])
+    _text(ImageDraw.Draw(image), center, letter.upper()[0], int(size * 0.46), ROSE, "mm")
 
 
 def _bar(image: Image.Image, box, share: float, back=(52, 26, 29), fill=None) -> None:

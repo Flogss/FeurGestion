@@ -1,5 +1,7 @@
+import asyncio
 import json
 import os
+import sqlite3
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -116,6 +118,14 @@ CREATE TABLE IF NOT EXISTS mods (
     added_at INTEGER NOT NULL
 );
 
+-- Stickers FEUR envoyés depuis la grille : les favoris de chacun
+CREATE TABLE IF NOT EXISTS sticker_use (
+    user_id INTEGER NOT NULL,
+    name    TEXT NOT NULL,
+    count   INTEGER NOT NULL DEFAULT 0,
+    last_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, name)
+);
 """
 
 SANCTIONS = ("ban", "unban", "mute", "unmute", "kick")
@@ -167,10 +177,17 @@ class Database:
         return counts
 
     async def snapshot(self, target: str) -> None:
-        """Copie cohérente et compacte de la base, même pendant que le bot tourne."""
-        if os.path.exists(target):
-            os.remove(target)
-        await self.conn.execute("VACUUM INTO ?", (target,))
+        """Copie cohérente et compacte, sur sa propre connexion : un message enregistré au même instant ne la fait pas échouer."""
+        def copy() -> None:
+            if os.path.exists(target):
+                os.remove(target)
+            source = sqlite3.connect(self.path)
+            try:
+                source.execute("VACUUM INTO ?", (target,))
+            finally:
+                source.close()
+
+        await asyncio.to_thread(copy)
 
     async def replace_with(self, source: str) -> None:
         """Remplace toute la base par le fichier `source` (restauration d'une sauvegarde)."""
@@ -489,16 +506,36 @@ class Database:
         async with self.conn.execute("SELECT count FROM feur_stats WHERE user_id = ?", (user_id,)) as cur:
             return (await cur.fetchone())["count"]
 
+    # --- Stickers FEUR ---
+
+    async def add_sticker_use(self, user_id: int, name: str) -> None:
+        await self.conn.execute(
+            """
+            INSERT INTO sticker_use(user_id, name, count, last_at) VALUES (?, ?, 1, ?)
+            ON CONFLICT(user_id, name) DO UPDATE SET count = count + 1, last_at = excluded.last_at
+            """,
+            (user_id, name, int(time.time())),
+        )
+        await self.conn.commit()
+
+    async def favorite_stickers(self, user_id: int | None) -> list[str]:
+        """Les stickers les plus envoyés par cette personne (None : par tout le monde), du plus au moins aimé."""
+        async with self.conn.execute(
+            "SELECT name FROM sticker_use WHERE ? IS NULL OR user_id = ? GROUP BY name ORDER BY SUM(count) DESC, MAX(last_at) DESC",
+            (user_id, user_id),
+        ) as cur:
+            return [row["name"] for row in await cur.fetchall()]
+
     # --- Flocko ---
 
     async def get_flocko(self, user_id: int) -> aiosqlite.Row | None:
         async with self.conn.execute("SELECT * FROM flocko WHERE user_id = ?", (user_id,)) as cur:
             return await cur.fetchone()
 
-    async def save_flocko(self, user_id: int, value: int) -> aiosqlite.Row:
-        """Enregistre un tirage ; le record n'est remplacé que s'il est battu."""
+    async def save_flocko(self, user_id: int, value: int, every: int) -> bool:
+        """Enregistre un tirage ; le record n'est remplacé que s'il est battu. False si le précédent date de moins de `every` secondes."""
         now = int(time.time())
-        await self.conn.execute(
+        cur = await self.conn.execute(
             """
             INSERT INTO flocko(user_id, last, last_at, best, best_at, rolls) VALUES (?, ?, ?, ?, ?, 1)
             ON CONFLICT(user_id) DO UPDATE SET
@@ -507,11 +544,12 @@ class Database:
                 best_at = CASE WHEN excluded.best > flocko.best THEN excluded.best_at ELSE flocko.best_at END,
                 best = MAX(flocko.best, excluded.best),
                 rolls = flocko.rolls + 1
+            WHERE excluded.last_at - flocko.last_at >= ?
             """,
-            (user_id, value, now, value, now),
+            (user_id, value, now, value, now, every),
         )
         await self.conn.commit()
-        return await self.get_flocko(user_id)
+        return cur.rowcount > 0
 
     # --- Extraits Deezer ---
 

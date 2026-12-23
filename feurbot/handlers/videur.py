@@ -22,7 +22,7 @@ from ..db import Database
 from ..filters import InManagedChat
 from ..targets import Target
 from ..utils import LINK_RE, drop, group_admin_ids, is_command, notify_staff, on_cooldown, shorten, whisper
-from .moderation import DAY, apply_sanction, gestures, silenced
+from .moderation import DAY, apply_sanction, gestures
 from .reglages import is_on
 
 log = logging.getLogger(__name__)
@@ -114,7 +114,6 @@ async def check(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
 async def _throw_out(message: Message, text: str, category: str, bot: Bot, db: Database, cfg: Config) -> None:
     user = message.from_user
     until = int(time.time()) + DAY
-    silenced[user.id] = time.monotonic() + 10
     outcome = "🔇 24 h"
     try:
         await apply_sanction("mute", user.id, until, bot, cfg)

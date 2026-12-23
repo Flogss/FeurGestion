@@ -391,11 +391,11 @@ def cadre(layers, marge=9, plafond=1.2):
     return [(x[0], *map(range_, x[1:])) if isinstance(x, tuple) else range_(x) for x in layers]
 
 
-def build(name, layers, seconds, start=0.0):
+def build(name, layers, seconds, start=0.0, limite=3):
     """Scène complète. Un calque est une liste de nœuds ; ("masque", nœuds, nœuds visibles) ne montre que ce qui est dedans."""
     frames = round(seconds * 60)
-    if not 1 <= frames <= 180:
-        raise ValueError(f"{name} : {seconds} s, Telegram accepte 3 s au plus")
+    if not 1 <= frames <= limite * 60:
+        raise ValueError(f"{name} : {seconds} s, Telegram accepte {limite} s au plus")
     export, out = Export(frames, start), []
 
     def layer(nodes, **extra):

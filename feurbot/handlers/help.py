@@ -3,14 +3,15 @@
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from ..config import Config
 from ..db import Database
 from ..filters import IsAnonymousAdmin, IsMember, is_staff
 from ..jokes import quip
-from ..premium import FEUR
+from ..univers import CREATIONS, FEUR
 from ..utils import PREFIXES, on_cooldown, whisper
+from .emojis import menu
 
 router = Router(name="help")
 
@@ -28,6 +29,9 @@ MUSIC = (
     "Écris <code>@{bot} titre</code> <b>sans envoyer</b>, puis touche une musique. Marche dans tous tes chats."
 )
 MEMBERS = (
+    "<b>🔥 Emojis FEUR</b>\n"
+    f"/emojis — {len(CREATIONS)} stickers, en deux touches\n"
+    "/mega — le mot, en géant\n\n"
     "<b>🎮 Jouer</b>\n"
     "/flocko — ton taux, toutes les 12 h\n"
     "/duel <i>@pseudo</i> — le plus lent se tait 1 min\n"
@@ -55,6 +59,8 @@ ADMIN = (
     "/welcome · /resume · /sondage · /backup"
 )
 
+SHOP = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔥 Les emojis FEUR", style="danger", callback_data="emo:menu")]])
+
 
 async def _help(user_id: int, bot: Bot, cfg: Config, db: Database) -> str:
     text = f"{FEUR}\n\n" + MEMBERS.format(bot=(await bot.me()).username)
@@ -68,14 +74,18 @@ async def cmd_start(message: Message, command: CommandObject, bot: Bot, cfg: Con
     if command.args == "musique":
         await message.answer(MUSIC.format(bot=(await bot.me()).username))
         return
+    if command.args == "emojis":
+        text, buttons = menu(private=True)
+        await message.answer(text, reply_markup=buttons)
+        return
     if await is_staff(message.from_user.id, cfg, db):
         await message.answer("🔔 Les alertes arriveront ici.")
-    await message.answer(await _help(message.from_user.id, bot, cfg, db))
+    await message.answer(await _help(message.from_user.id, bot, cfg, db), reply_markup=SHOP)
 
 
 @router.message(Command("help", "aide", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_help(message: Message, bot: Bot, cfg: Config, db: Database) -> None:
-    await whisper(message, await _help(message.from_user.id, bot, cfg, db))
+    await whisper(message, await _help(message.from_user.id, bot, cfg, db), SHOP)
 
 
 @router.message(Command(*STAFF_ONLY, prefix=PREFIXES, ignore_case=True), IsAnonymousAdmin())

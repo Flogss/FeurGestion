@@ -1,7 +1,7 @@
 """Anti-flood : coupe les rafales de messages et les copier-coller en boucle, sans gêner une vraie conversation.
 
 - rafale : trop de messages en quelques secondes (8 en 6 s en mode « normal ») ;
-- répétition : le même message plusieurs fois en une minute ;
+- répétition : le même message plusieurs fois en une minute (pas les commandes : elles ont leur propre délai) ;
 - un album photo ou des messages transférés ensemble comptent pour un seul ;
 - admins et modos ne sont jamais concernés ;
 - sanction progressive sur 24 h : 1 min, puis 10 min, puis 1 h de mute. Les messages du flood sont effacés ;
@@ -19,7 +19,7 @@ from aiogram.types import Message
 from ..config import Config
 from ..db import Database
 from ..targets import Target
-from ..utils import delete_later, drop, format_date, format_duration, group_admin_ids, send_log
+from ..utils import delete_later, drop, format_date, format_duration, group_admin_ids, is_command, send_log
 from .moderation import apply_sanction, silenced, undo_keyboard
 
 log = logging.getLogger(__name__)
@@ -92,7 +92,7 @@ async def check(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
     group = message.media_group_id or (f"fwd:{message.date.timestamp()}" if message.forward_origin else None)
     if group and history and history[-1][3] == group:
         return False
-    key = _key(message)
+    key = "" if is_command(message) else _key(message)
     history.append((now, message.message_id, key, group))
     while history and now - history[0][0] > max(window, REPEAT_WINDOW):
         history.popleft()
@@ -120,7 +120,6 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
     strikes = [at for at in _strikes.get(user.id, []) if now - at < STRIKE_MEMORY]
     duration = LADDER[min(len(strikes), len(LADDER) - 1)]
     _strikes[user.id] = [*strikes, now]
-    silenced[user.id] = now + 10  # le temps que le mute se mette en place
 
     until = int(time.time()) + duration
     try:

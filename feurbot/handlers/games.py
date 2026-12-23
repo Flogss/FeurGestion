@@ -6,7 +6,7 @@ import random
 import time
 
 from aiogram import Bot, F, Router
-from aiogram.enums import ChatType
+from aiogram.enums import ChatMemberStatus, ChatType
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -16,7 +16,7 @@ from ..db import Database
 from ..filters import IsMember
 from ..jokes import ROULETTE_DEAD, ROULETTE_SAFE
 from ..targets import Target, reply_error, resolve_target, target_from_id
-from ..utils import PREFIXES, edit, group_admin_ids, on_cooldown, whisper
+from ..utils import PREFIXES, edit, group_admin_ids, in_chat, too_fast, whisper
 from .moderation import apply_sanction
 from .reglages import is_on
 
@@ -49,6 +49,9 @@ async def _game_mute(user_id: int, reason: str, bot: Bot, db: Database, cfg: Con
         return False
     until = int(time.time()) + GAME_MUTE
     try:
+        member = await bot.get_chat_member(cfg.chat_id, user_id)
+        if not in_chat(member) or (member.status == ChatMemberStatus.RESTRICTED and not member.can_send_messages):
+            return True  # déjà muet ou banni : perdre un duel ne remplace pas sa vraie sanction par une minute
         await apply_sanction("mute", user_id, until, bot, cfg)
     except TelegramAPIError as exc:
         log.warning("Mute de jeu impossible pour %s : %s", user_id, exc)
@@ -62,7 +65,7 @@ async def _game_mute(user_id: int, reason: str, bot: Bot, db: Database, cfg: Con
 
 @router.message(Command("roulette", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_roulette(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
-    if await _closed(message, db) or on_cooldown(f"roulette:{message.from_user.id}", 10):
+    if await _closed(message, db) or await too_fast(message, f"roulette:{message.from_user.id}", 10):
         return
     if not _barrel:
         _barrel.extend(random.sample([True] + [False] * 5, 6))
@@ -92,7 +95,7 @@ async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Datab
     if target.id in (message.from_user.id, bot.id):
         await whisper(message, "⚔️ Contre moi ? Non." if target.id == bot.id else "⚔️ Contre toi-même ?")
         return
-    if on_cooldown(f"duel:{message.from_user.id}", 30):
+    if await too_fast(message, f"duel:{message.from_user.id}", 30):
         return
     data = f"{message.from_user.id}:{target.id}:{int(time.time())}"
     await message.reply(
@@ -107,6 +110,9 @@ async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Datab
 
 @router.callback_query(F.data.startswith("duel:"))
 async def on_duel(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
+    if not isinstance(callback.message, Message) or callback.message.ephemeral_message_id:
+        await callback.answer("⏳ Duel expiré.", show_alert=True)  # un duel se joue devant tout le monde
+        return
     _, choice, challenger, opponent, created = callback.data.split(":")
     challenger, opponent = int(challenger), int(opponent)
     players = (challenger, opponent) if choice == "shoot" else (opponent,)

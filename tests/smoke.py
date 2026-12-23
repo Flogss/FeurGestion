@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT.parent), str(ROOT)]
-os.environ.update(BOT_TOKEN="9006812840:TEST", CHAT_ID="3940270802", ADMIN_IDS="8925708293")
+os.environ.update(BOT_TOKEN="2222222222:TEST", CHAT_ID="1234567890", ADMIN_IDS="1111111111")
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ.pop("GROQ_API_KEY", None)
 
@@ -27,13 +27,13 @@ from aiogram.filters import Command  # noqa: E402
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, User  # noqa: E402
 from faux_telegram import BOT_ID, CHAT, FakeSession, World, check_html  # noqa: E402
 
-from feurbot import ai, commands, deezer, images, jokes, middlewares, premium, site, utils  # noqa: E402
+from feurbot import ai, commands, deezer, images, jokes, middlewares, premium, site, univers, utils  # noqa: E402
 from feurbot.app import build_dispatcher  # noqa: E402
 from feurbot.config import load_config  # noqa: E402
 from feurbot.db import Database  # noqa: E402
-from feurbot.handlers import antiflood, games, help as help_module, ia, moderation, profil, videur, welcome  # noqa: E402
+from feurbot.handlers import antiflood, emojis, events, games, help as help_module, ia, moderation, profil, videur, welcome  # noqa: E402
 
-BOSS = {"id": 8925708293, "is_bot": False, "first_name": "Flo", "username": "flo"}
+BOSS = {"id": 1111111111, "is_bot": False, "first_name": "Flo", "username": "flo"}
 HOUR, DAY = 3600, 86400
 
 
@@ -86,6 +86,32 @@ async def test_durees(w):
     assert utils.parse_duration("1h30m") == 5400 and utils.parse_duration("1d") == utils.parse_duration("1j") == DAY
     assert utils.parse_duration("2W") == 14 * DAY and utils.parse_duration("spam") is None and utils.parse_duration("10") is None
     assert utils.format_duration(5400) == "1h 30min" and utils.format_duration(None) == "définitif"
+
+
+async def test_panne_au_demarrage(w):
+    """Jeton ou base illisible : le programme doit s'arrêter pour être relancé, pas rester ouvert sans rien faire."""
+    broken = Path(tempfile.mkdtemp()) / "cassee.db"
+    broken.write_text("pas une base " * 20)
+
+    async def launch(**env):
+        process = await asyncio.create_subprocess_exec(sys.executable, "-m", "feurbot", cwd=ROOT.parent, env={**os.environ, **env},
+                                                       stderr=asyncio.subprocess.DEVNULL)
+        try:
+            return await asyncio.wait_for(process.wait(), 20)
+        finally:
+            if process.returncode is None:
+                process.kill()
+
+    assert await asyncio.gather(launch(BOT_TOKEN="nimportequoi"), launch(DB_PATH=str(broken))) == [1, 1]
+
+
+async def test_boutons_inventes(w):
+    """Un Telegram bricolé envoie le bouton qu'il veut : seuls ceux affichés sous le message comptent."""
+    cheater, victim = await w.person("Tricheur"), await w.person("Victime")
+    for data in (f"duel:ok:{victim['id']}:{cheater['id']}:{int(time.time())}", "top:flocko:1", "emo:anime", "duel:n'importe quoi"):
+        await w.click(cheater, data, forged=True)
+        assert [type(call).__name__ for call in w.session.calls] == ["AnswerCallbackQuery"], (data, w.session.calls)
+    assert not games._duels
 
 
 async def test_menu_et_commandes(w):
@@ -212,6 +238,9 @@ async def test_mute_en_reponse(w):
     assert names.index("ForwardMessage") < names.index("DeleteMessages"), "la preuve doit partir avant la suppression"
     assert w.deleted() == {command["message_id"], message["message_id"]}
 
+    late = await w.say(victim, "déjà en route")
+    assert w.deleted() == {late["message_id"]}, "ce qui arrive juste après un mute s'efface aussi"
+
     innocent = await w.say(other, "message innocent")
     await w.say(BOSS, ".demute @mutee")
     assert w.of("RestrictChatMember")[0].permissions.can_send_messages
@@ -243,7 +272,8 @@ async def test_erreurs_de_sanction(w):
     await w.person("Victime", username="cible")
     for text, expected in ((f".ban {group_admin['id']}", "admin du groupe"), (".mute @cible 10s", "30s et 366j"),
                            (".demute @cible", "Pas mute"), (".deban @cible", "Pas banni"), (".ban", "Réponds à un message"),
-                           (".mute @flo", "toi-même"), (f".kick {BOT_ID}", "Me sanctionner")):
+                           (".mute @flo", "toi-même"), (f".kick {BOT_ID}", "Me sanctionner"),
+                           (".ban ⁵⁵⁵⁵⁵⁵", "Réponds à un message"), (".ban 99999999999999999999", "Réponds à un message")):
         command = await w.say(BOSS, text)
         assert expected in w.whispers(BOSS)[0] and not w.public(), (text, w.whispers(BOSS), w.public())
         assert command["message_id"] in w.deleted() and not w.of("BanChatMember") and not w.of("RestrictChatMember")
@@ -268,6 +298,44 @@ async def test_modos(w):
     assert not await w.db.is_mod(modo["id"]) and w.of("DeleteMyCommands")
     await w.say(modo, f"/ban {victim['id']}")
     assert not w.of("BanChatMember"), "un ancien modo peut encore bannir"
+    await w.change(other, "member", "left")
+    assert not await w.db.is_mod(other["id"]) and w.of("DeleteMyCommands"), "parti du groupe, il sanctionnerait encore en privé"
+    assert "n'est plus modo" in w.whispers(BOSS)[0]
+
+
+async def test_modos_au_demarrage(w):
+    """Un modo parti pendant que le bot était éteint perd ses droits au démarrage ; une panne n'en retire à personne."""
+    here, gone, unknown = await w.person("Présent"), await w.person("Parti", status="left"), await w.person("Inconnu")
+    for someone in (here, gone, unknown):
+        await w.db.add_mod(someone["id"], BOSS["id"])
+
+    def refuse(message):
+        return lambda m: TelegramBadRequest(method=m, message=message) if getattr(m, "user_id", 0) == unknown["id"] else None
+
+    w.session.fail = refuse("Bad Request: chat not found")
+    await events.check_mods(w.bot, w.db, w.cfg)
+    assert await w.db.is_mod(here["id"]) and await w.db.is_mod(unknown["id"]) and not await w.db.is_mod(gone["id"])
+    w.session.fail = refuse("Bad Request: USER_ID_INVALID")
+    await events.check_mods(w.bot, w.db, w.cfg)
+    assert await w.db.is_mod(here["id"]) and not await w.db.is_mod(unknown["id"])
+    assert [text for text in w.whispers(BOSS) if "Parti" in text] and [text for text in w.whispers(BOSS) if "Inconnu" in text]
+
+
+async def test_modo_puni(w):
+    """Un modo ne touche pas à sa propre sanction : ni bouton, ni commande."""
+    modo = await w.person("Modo")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    await w.say(BOSS, f"/warn {modo['id']}")
+    await w.press(modo, "Retirer")
+    assert w.alerts() and len(await w.db.user_warns(modo["id"])) == 1
+    await w.say(BOSS, f"/mute {modo['id']}")
+    for label in ("1 h", "Annuler"):
+        await w.press(modo, label)
+        assert w.alerts() and not w.of("RestrictChatMember"), label
+    await w.dm(modo, f"/demute {modo['id']}")
+    assert "Demande à un admin" in w.whispers(modo)[0] and not w.of("RestrictChatMember")
+    await w.press(BOSS, "Annuler")
+    assert w.of("RestrictChatMember")[0].permissions.can_send_messages
 
 
 async def test_warns(w):
@@ -311,8 +379,9 @@ async def test_fiche_et_gestes(w):
     await w.press(BOSS, "Libérer")
     assert w.of("RestrictChatMember")[0].permissions.can_send_messages
     await w.say(BOSS, "/info @fichee2")
-    await w.press(BOSS, "Warn")
+    await asyncio.gather(w.press(BOSS, "Warn"), w.press(BOSS, "Warn"))
     assert "Warn 1/3" in w.public()[0], "un warn sans prévenir la personne ne sert à rien"
+    assert len(await w.db.user_warns(victim["id"])) == 1, "double clic : un seul warn"
     await w.say(BOSS, "/info @flo")
     assert not w.buttons(), "pas de boutons de sanction sur l'équipe"
     await w.say(BOSS, "/logs")
@@ -404,6 +473,8 @@ async def test_antiflood(w):
         assert not w.of("RestrictChatMember")
         await _burst(w, copier, ["achète mes cryptos"])
         assert w.of("RestrictChatMember"), "le même message 4 fois"
+        await _burst(w, await w.person("Accro"), ["/flocko"] * 5)
+        assert not w.of("RestrictChatMember"), "redemander une commande n'est pas un copier-coller"
         await _burst(w, chief, [f"annonce {i}" for i in range(12)])
         assert not w.of("RestrictChatMember"), "l'équipe n'est jamais concernée"
 
@@ -506,7 +577,8 @@ async def test_videur_ia(w):
 
 async def test_bot_ajoute(w):
     member, chief = await w.person("Membre"), await w.person("Chef", status="administrator")
-    for adder, banned in ((member, True), (chief, False)):
+    anonymous = {"id": 1087968824, "is_bot": True, "first_name": "Group", "username": "GroupAnonymousBot"}
+    for adder, banned in ((member, True), (chief, False), (anonymous, False)):
         await w.join({"id": 7_000_000 + adder["id"], "is_bot": True, "first_name": "PubBot"}, by=adder)
         assert bool(w.of("BanChatMember")) is banned
         assert not w.public(), "on ne souhaite pas la bienvenue à un bot"
@@ -548,16 +620,128 @@ async def test_reglages(w):
 # ---------------------------------------------------------------- Feur, titres, jeux
 
 
+@contextmanager
+def luck(value):
+    """Force le tirage au sort de la réponse à « quoi »."""
+    real, emojis.random.random = emojis.random.random, lambda: value
+    try:
+        yield
+    finally:
+        emojis.random.random = real
+
+
 async def test_feur(w):
     member = await w.person("Victime")
-    await w.say(member, "attends quoi ?")
-    assert w.reactions() == ["🤡"] and w.public()[0] in jokes.QUOI_ANSWERS
-    await w.say(member, "quoi")
-    assert not w.public(), "pas deux répliques en 10 s"
+    with luck(0.9):
+        await w.say(member, "attends quoi ?")
+        assert w.reactions() == ["🤡"] and w.public()[0] in jokes.QUOI_ANSWERS
+        await w.say(member, "quoi")
+    assert not w.public() and not w.of("SendSticker"), "pas deux répliques en 10 s"
     await w.say(member, "koi")
     assert "Victime certifiée" in w.public()[0] and "3 « quoi »" in w.public()[0]
     assert jokes.analyze("quoi (pas de feur)").is_quoi and not jokes.analyze("pourquoi pas").is_quoi
-    assert "<tg-emoji" in premium.FEUR and premium.FEUR.count("<tg-emoji") == 4 and premium.GRAND_FEUR.count("<tg-emoji") == 24
+
+
+async def test_feur_au_hasard(w):
+    """Un sticker, un rare ou le Mega FEUR : chacun son tirage, et les rares mènent à leur famille."""
+    member = await w.person("Victime", messages=500)
+    for value, sticker, button in ((0.3, True, None), (0.03, True, "Rare · 1 chance sur 25"), (0.005, False, "Légendaire · 1 chance sur 100")):
+        utils._cooldowns.clear()
+        with luck(value):
+            await w.say(await w.person("Autre"), "quoi")
+        assert bool(w.of("SendSticker")) is sticker and (list(w.buttons()) == [button] if button else True), value
+        if sticker:
+            names = [name for name, item in univers.CREATIONS.items() if item["sticker"] == w.of("SendSticker")[0].sticker]
+            assert set(names) <= set(univers.FAMILIES["rares"]["noms"] if button else emojis.ANSWERS)
+        else:
+            assert w.public()[0] == univers.mega()
+    await w.say(member, "oui")
+    assert not w.of("SendSticker"), "les stickers répondent seulement à « quoi »"
+
+
+# ---------------------------------------------------------------- Boutique d'emojis
+
+
+async def test_univers(w):
+    """Ce que publie l'atelier tient dans les règles de Telegram : 100 emojis au plus par message, HTML valide."""
+    assert univers.FEUR.count("<tg-emoji") == 4 and len(univers.UNIVERS["icones"]) == 52
+    for text, size in ((univers.mega(), 48), (univers.mega("megafixe"), 48), (univers.crowd(), 70), (emojis.menu(False)[0], 34)):
+        check_html(text)
+        assert text.count("<tg-emoji") == size <= 100, (size, text.count("<tg-emoji"))
+    crowd = univers.crowd()
+    shown = [crowd.count(f'"{item["emoji"]}"') for item in univers.CREATIONS.values() if item["emoji"]]
+    assert sum(shown) == 39 and max(shown) == 1, "chaque lettre est faite de personnages tous différents"
+    assert univers.find("mdr") == ["rire"] and univers.find("énervé") == univers.find("ENERVE") == ["rage"] and univers.find("🗿") == ["moai"]
+    assert univers.find("meme")[:2] == univers.FAMILIES["memes"]["noms"][:2] and "carre" in univers.find("c'est carré") and not univers.find("xyz")
+
+
+async def test_boutique(w):
+    member = await w.person()
+    asked = await w.say(member, "/emojis")
+    assert not w.public() and asked["message_id"] in w.deleted() and list(w.buttons())[0] == "FEUR", "FEUR passe en premier"
+    grid = {b.text: b.switch_inline_query_current_chat for row in list(w.session.shown.values())[-1][2].inline_keyboard for b in row}
+    assert grid["FEUR"] == ".feur" and grid["Mes favoris"] == ".favoris" and grid["🔍 Chercher"] == "."
+    await w.press(member, "MEGA FEUR")
+    assert not w.public() and univers.mega() in w.of("EditEphemeralMessageText")[0].text, "l'aperçu ne regarde que lui"
+    page = list(w.session.shown.values())[-1]
+    for label, sent in (("Animé", univers.mega()), ("Immobile", univers.mega("megafixe")), ("persos", None), ("film", None)):
+        utils._cooldowns.clear()
+        w.session.shown.clear()
+        w.session.shown["page"] = page
+        await w.press(member, label)
+        assert len(w.public()) == (label != "film") and len(w.of("SendAnimation")) == (label == "film"), label
+        assert sent is None or w.public()[0] == sent
+    w.session.shown.clear()
+    w.session.shown["page"] = page
+    await w.press(member, "Animé")
+    assert not w.public() and "énorme" in w.of("AnswerCallbackQuery")[0].text, "pas deux Mega FEUR de suite"
+    await w.press(member, "Retour")
+    assert "MEGA FEUR" in w.buttons()
+
+    utils._cooldowns.clear()
+    await w.say(member, "/mega persos")
+    assert w.public()[0].count("<tg-emoji") == 70
+    await w.say(member, "/mega")
+    assert not w.public() and w.whispers(member), "délai entre deux"
+    await w.dm(member, "/emojis")
+    buttons = sum(w.of("SendMessage")[0].reply_markup.inline_keyboard, [])
+    assert buttons[0].switch_inline_query == ".feur", "en privé, on choisit d'abord à qui l'envoyer"
+    await w.dm(member, "/start emojis")
+    assert w.of("SendMessage")[0].reply_markup.inline_keyboard[0][0].text == "FEUR"
+    await w.say(member, "/help")
+    await w.press(member, "Les emojis FEUR")
+    assert "Memes" in w.buttons(), "la boutique s'ouvre depuis l'aide"
+
+
+async def test_grille(w):
+    member, other = await w.person(), await w.person()
+
+    async def grid(user, text):
+        w.session.calls.clear()
+        await w.feed(inline_query={"id": "1", "from": user, "query": text, "offset": ""})
+        answer = w.of("AnswerInlineQuery")[0]
+        names = [result.id.removeprefix("st:") for result in answer.results]
+        assert len(names) == len(set(names)) <= 50 and all(result.sticker_file_id for result in answer.results) and answer.is_personal
+        return names, answer.button and answer.button.text
+
+    async def sent(user, name):
+        await w.feed(chosen_inline_result={"result_id": f"st:{name}", "from": user, "query": "."})
+
+    everything = list(univers.CREATIONS)
+    assert await grid(member, ".") == (everything, None)
+    assert (await grid(member, ".memes"))[0][0] == univers.FAMILIES["memes"]["noms"][0]
+    assert await grid(member, ".mdr") == (["rire"], None) and (await grid(member, ".nouveautes"))[0] == univers.LATEST
+    names, hint = await grid(member, ".zzz")
+    assert names == everything and "Rien pour" in hint
+    names, hint = await grid(member, ".favoris")
+    assert names and "Pas encore" in hint
+    for name in ("moai", "pigeon", "moai", "inconnu"):
+        await sent(member, name)
+    await sent(other, "rire")
+    assert await grid(member, ".favoris") == (["moai", "pigeon"], None), "ses favoris, du plus au moins envoyé"
+    assert (await grid(member, "."))[0][:3] == ["moai", "pigeon", "feur"], "ses favoris d'abord"
+    stranger = await w.person("Curieux")
+    assert (await grid(stranger, ".favoris"))[0][0] == "moai", "sans favoris : ceux des autres"
 
 
 async def test_titres(w):
@@ -568,6 +752,11 @@ async def test_titres(w):
     assert w.of("SetChatMemberTag")[0].tag == "Curieux" and "devient <b>Curieux</b>" in w.public()[0]
     await w.say(member, "onze", sender_tag="Curieux")
     assert not w.of("SetChatMemberTag") and not w.public()
+    hasty = await w.person("Pressé", messages=8)
+    await w.say(hasty, "neuf")
+    w.session.calls.clear()
+    await asyncio.gather(*(w.feed(message=w.message(hasty, text)) for text in ("dix", "onze")))
+    assert len(w.public()) == 1, "deux messages collés : un titre ne s'annonce qu'une fois"
     await w.say(special, "salut", sender_tag="Roi du kebab")
     assert not w.of("SetChatMemberTag"), "une étiquette mise à la main est sacrée"
     before = w.db.messages_of(special["id"])
@@ -587,11 +776,22 @@ async def test_flocko(w):
     await w.say(member, "/flocko")
     after = await w.db.get_flocko(member["id"])
     assert after["rolls"] == 2 and after["best"] == 100 and first["best"] <= 100, "le record ne baisse jamais"
+    hasty = await w.person("Pressé")
+    await asyncio.gather(*(w.feed(message=w.message(hasty, "/flocko")) for _ in range(2)))
+    assert (await w.db.get_flocko(hasty["id"]))["rolls"] == 1, "deux demandes en même temps : un seul tirage"
+
+
+def free(w, *people):
+    """Leur mute de jeu est terminé."""
+    for someone in people:
+        w.session.status[someone["id"]] = "member"
+        moderation.silenced.pop(someone["id"], None)
 
 
 async def test_roulette(w):
     member, chief = await w.person("Joueur"), await w.person("Chef", status="administrator")
     for _ in range(5):
+        free(w, member)
         shots = 0
         while True:
             utils._cooldowns.clear()
@@ -601,6 +801,12 @@ async def test_roulette(w):
                 break
             assert "Coup suivant" in w.public()[0]
         assert shots <= 6 and "PAN" in w.public()[0] and near(w.of("RestrictChatMember")[0].until_date, 60)
+    free(w, member)
+    games._barrel[:] = [False, False]
+    utils._cooldowns.clear()
+    await w.say(member, "/roulette")
+    await w.say(member, "/roulette")
+    assert not w.public() and "Doucement" in w.whispers(member)[0], "trop vite : il faut le dire, pas se taire"
     games._barrel[:] = [False, True]
     utils._cooldowns.clear()
     await w.say(chief, "/roulette")
@@ -610,6 +816,7 @@ async def test_roulette(w):
 
 
 async def _duel(w, a, b):
+    free(w, a, b)
     utils._cooldowns.clear()
     await w.say(a, f"/duel {b['id']}")
     assert "défie" in w.public()[0]
@@ -648,6 +855,11 @@ async def test_duel(w):
     assert "expiré" in w.of("EditMessageText")[0].text
     await w.say(a, f"/duel {a['id']}")
     assert "toi-même" in w.whispers(a)[0]
+    w.session.calls.clear()
+    for status in ("restricted", "kicked", "left"):
+        w.session.status[b["id"]] = status
+        assert await games._game_mute(b["id"], "duel", w.bot, w.db, w.cfg)
+    assert not w.of("RestrictChatMember"), "perdre un duel ne raccourcit pas une vraie sanction"
 
 
 # ---------------------------------------------------------------- Classements et cartes
@@ -680,7 +892,7 @@ async def test_top_et_profil(w):
     await w.say(member, "/topflocko")
     assert "Personne au classement" in w.whispers(member)[0]
     for i in range(14):
-        await w.db.save_flocko((await w.person(f"Joueur {i} 🔥"))["id"], i * 7)
+        await w.db.save_flocko((await w.person(f"Joueur {i} 🔥"))["id"], i * 7, 0)
     utils._cooldowns.clear()
     await w.say(member, "/topflocko")
     photo = w.of("SendPhoto")[0]
@@ -691,7 +903,7 @@ async def test_top_et_profil(w):
     utils._cooldowns.clear()
     await w.say(member, "/topflocko")
     assert isinstance(w.of("SendPhoto")[0].photo, str), "rien n'a changé : la même image est renvoyée"
-    await w.db.save_flocko(member["id"], 99)
+    await w.db.save_flocko(member["id"], 99, 0)
     utils._cooldowns.clear()
     await w.say(member, "/topflocko")
     assert not isinstance(w.of("SendPhoto")[0].photo, str), "un score a changé : il faut redessiner"
@@ -711,6 +923,7 @@ async def test_top_et_profil(w):
 async def test_images(w):
     assert images.clean_name("ᴘᴇᴛɪᴛ ᴄʜᴀᴛ 🔥") == "PETIT CHAT" and images.clean_name("𝕸𝖆𝖝") == "Max"
     assert images.clean_name("🍕🍕") == "Anonyme" and images.clean_name("Émilie\u200d") == "Émilie"
+    assert images.clean_name("F\u0336l\u0336o\u0336") == "Flo" and images.clean_name("E\u0301milie") == "Émilie", "ratures et accents séparés"
     for value in ("0", "9 999 999"):
         images.render_profile("W" * 80, "Feur Suprême", 1, "Plus rien au-dessus.", [images.Stat(value, "messages", 1)] * 3, b"pas une image")
 
@@ -726,10 +939,10 @@ async def test_ia_conversation(w):
         text = w.public()[0]
         assert "pub.example" not in text and "@arnaque" not in text and "<b>vite</b>" in text and "&lt;script&gt;" in text, text
         assert "les pâtes" in ask.asked[0][0]["content"], "l'IA doit avoir lu la conversation"
-        await w.say(member, "/ia encore")
-        assert not w.public(), "8 s entre deux questions"
-        utils._cooldowns.clear()
         answer = {**list(w.session.shown.values())[-1][0]}
+        await w.say(member, "/ia encore")
+        assert not w.public() and "Doucement" in w.whispers(member)[0], "8 s entre deux questions"
+        utils._cooldowns.clear()
         await w.say(member, "et la suite ?", reply_to=answer)
         assert [m["role"] for m in ask.asked[-1]] == ["system", "user", "assistant", "user"]
         utils._cooldowns.clear()
@@ -744,6 +957,9 @@ async def test_ia_conversation(w):
     with brain(ai.AIError("panne")):
         await w.say(member, "/ia salut")
         assert "sieste" in w.whispers(member)[0] and not w.public()
+    assert ai.to_html("*oui* et **non**") == "<i>oui</i> et <b>non</b>"
+    for messy in ("**a *b** c*", "*a **b* c**", "***a** b*", "* a * b", "<b>*x</b>*"):
+        check_html(ai.to_html(messy))
 
 
 async def test_ia_budget(w):
@@ -857,7 +1073,9 @@ async def test_rendez_vous(w):
     finally:
         utils.asyncio.sleep = real
         utils.log.disabled = False
-    assert len(done) == 2 and all(0 < delay <= DAY + HOUR for delay in waits), (done, waits)
+    assert len(done) == 2 and 0 < waits[0] <= DAY + HOUR, (done, waits)
+    # L'horloge n'a pas bougé pendant le test (réveil en avance) : le rendez-vous suivant reste un jour plus tard
+    assert all(abs(later - sooner - DAY) <= HOUR + 5 for sooner, later in zip(waits, waits[1:])), waits
 
 
 # ---------------------------------------------------------------- Notes, accueil, sauvegardes, musique
@@ -937,12 +1155,13 @@ async def test_sauvegarde(w):
     member = await w.person()
     await w.say(member, "/backup")
     assert not w.of("SendDocument"), "un membre a eu la base"
-    await w.db.save_flocko(member["id"], 42)
+    await w.db.save_flocko(member["id"], 42, 0)
+    await w.db.conn.execute("UPDATE flocko SET rolls = rolls")  # une écriture en cours ne doit pas empêcher la copie
     await w.say(BOSS, "/backup")
     upload = w.of("SendDocument")[0]
     assert upload.chat_id == BOSS["id"] and upload.document.data.startswith(b"SQLite format 3\x00") and not w.public()
     saved, before = upload.document.data, await w.db.stats()
-    await w.db.save_flocko((await w.person())["id"], 1)
+    await w.db.save_flocko((await w.person())["id"], 1, 0)
 
     async def fake_download(file, destination=None, **kwargs):
         Path(destination).write_bytes(content)
@@ -1029,7 +1248,7 @@ async def test_emojis_de_la_marque(w):
         await w.bot.send_message(CHAT, "🎉 Fête <code>🎉</code> ⛔️")
         text = w.public()[-1]
         assert text.startswith('<tg-emoji emoji-id="777">🎉</tg-emoji> Fête <code>🎉</code> ')
-        assert premium.PACK["icones"]["⛔"] in text, "l'icône FeurBot passe avant celle du site"
+        assert univers.UNIVERS["icones"]["⛔"] in text, "l'objet FEUR passe avant celui du site"
         await w.bot.send_message(CHAT, "x", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="🎉 Fête", callback_data="x"), InlineKeyboardButton(text="🎉", callback_data="y")]]))
         first, alone = w.of("SendMessage")[-1].reply_markup.inline_keyboard[0]
@@ -1058,7 +1277,7 @@ async def main() -> int:
     db = Database(cfg.db_path, cfg.tz)
     await db.connect()
     session = FakeSession()
-    bot = Bot("9006812840:TEST", session=session, default=DefaultBotProperties(parse_mode="HTML"))
+    bot = Bot("2222222222:TEST", session=session, default=DefaultBotProperties(parse_mode="HTML"))
     w = World(build_dispatcher(cfg, db), bot, db, session)
     w.cfg = cfg
     session.users[BOSS["id"]], session.status[BOSS["id"]] = BOSS, "administrator"

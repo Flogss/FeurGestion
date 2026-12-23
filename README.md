@@ -1,149 +1,100 @@
 # FeurBot
 
-Le bot officiel de **feurchat** : modération, logs, warns, notes, verrous anti-pub… et des blagues nulles.
-Il répond « feur » quand on dit « quoi ». Évidemment.
+Le bot de **feurchat** : il tient la porte, il range le bazar, et il répond « feur » quand on dit « quoi ». Évidemment.
 
-Python 3.13 + [aiogram](https://docs.aiogram.dev/) + SQLite + Pillow (image du `/topflocko`).
-Tourne en long polling (pas de serveur web, pas de domaine).
+Python 3.13 + [aiogram](https://docs.aiogram.dev/) + SQLite + Pillow, en long polling (pas de serveur web, pas de domaine).
 
-Fonctions inspirées de [MissKatyPyro](https://github.com/yasirarism/MissKatyPyro) (yasirarism), réécrites pour ce bot.
+Trois règles de conception :
+
+- **Le chat appartient aux conversations.** L'aide, les réglages, les fiches et les erreurs ne s'affichent que pour la personne
+  qui les demande (messages éphémères de Telegram). Un seul accueil reste affiché à la fois.
+- **Tout se fait en répondant à un message ou avec un bouton.** Pas de syntaxe à retenir.
+- **Dans le doute, on laisse passer.** L'équipe a toujours un bouton « Annuler ».
+
+Au départ inspiré de [MissKatyPyro](https://github.com/yasirarism/MissKatyPyro) (yasirarism), puis réécrit.
 
 ## Commandes
 
-Toutes les commandes marchent avec `/`, `.` ou `!`, dans le groupe ou en privé avec le bot.
-Le menu « / » de Telegram propose à chacun les commandes de son rôle (membre, modo, admin).
+Elles marchent avec `/`, `.` ou `!`. Le menu « / » de Telegram montre à chacun celles de son rôle.
 
-`/help` ouvre un menu à boutons adapté au rôle de la personne (avec une astuce au hasard) ;
-`/help duel` donne l'aide d'une seule commande. Un non-admin qui tente une commande d'admin se fait gentiment chambrer.
-
-### Rôles
-
-- **Admins du bot** (`ADMIN_IDS`) : tout, y compris la configuration du bot et la nomination des modos.
-- **Modos** (nommés avec `.mod`) : ban, mute, kick, warn, déban / démute, purge, del, pin, `.info`, `.logs`
-  et les boutons « Annuler » / « Retirer ». Ils ne peuvent ni configurer le bot, ni sanctionner un autre modo ou un admin.
-  Les verrous ne les bloquent pas. Ce ne sont pas des admins Telegram : avec `.lock tout`, ils ne peuvent plus écrire.
+### Tout le monde
 
 | Commande | Effet |
 | --- | --- |
-| `.mod @pseudo\|ID` | Nommer modo (ou en réponse) — admins du bot |
-| `.unmod @pseudo\|ID` | Retirer le rôle — admins du bot |
-| `.mods` | Voir l'équipe (tout le monde) |
+| `/emojis` | La boutique FEUR : 40 personnages animés, par famille, avec favoris et recherche. Deux touches, le sticker est parti |
+| `/mega` | Le Mega FEUR en 48 emojis animés. `/mega persos`, `/mega fixe`, `/mega film` pour les autres versions |
+| `/flocko` | Ton taux de flocko : un tirage toutes les 12 h, record jamais remis à zéro |
+| `/profil` | Ta carte : titre, messages, records |
+| `/top` | Les classements en image : flocko, feur, messages de la semaine (⬅️ page suivante, ➡️ page précédente) |
+| `/duel @pseudo` | Au signal, le premier qui tire gagne. L'autre se tait 1 minute |
+| `/roulette` | Un barillet pour tout le groupe : une balle, six coups |
+| `/ia question` | L'IA répond. Écrire « feurbot » dans une phrase ou répondre à un de ses messages marche aussi |
+| `/clash @pseudo` | Une vanne sur mesure |
+| `/quoi` | Ce que tu as raté depuis ton dernier message, rien que pour toi |
+| `/notes`, `#nom` | Les notes du groupe |
+| `/report` | En réponse : prévient l'équipe en privé (`@admin` en réponse aussi) |
+| `/help` | L'aide, en un écran |
 
-### Modération (admins et modos)
+### Équipe (admins et modos)
 
-La cible se donne en **répondant à un message**, ou avec `@pseudo` / ID.
-
-| Commande | Effet |
-| --- | --- |
-| `.ban [durée] [raison]` | Bannir (sans durée = définitif) |
-| `.deban` (ou `.unban`) | Débannir |
-| `.mute [durée] [raison]` | Rendre muet (sans durée = définitif) |
-| `.demute` (ou `.unmute`) | Rendre la parole (droits par défaut du groupe) |
-| `.kick [raison]` | Expulser (peut revenir avec un lien) |
-
-Raison et durée sont facultatives. Durées : `30s`, `10m`, `1h`, `1d` (ou `1j`), `1w`, combinables (`1h30m`).
-
-- Au `.ban` et au `.mute` dans le groupe, la commande est supprimée, ainsi que le message auquel tu réponds
-  (seulement s'il est de la personne sanctionnée). Il est d'abord transféré dans les logs comme preuve.
-- Sous chaque ban / mute, un bouton **↩️ Annuler** (réservé aux admins).
-
-### Warns (admins et modos, sauf `.warnlimit` / `.warnaction`)
+La cible se donne en **répondant à un message**, ou avec `@pseudo` / ID. Durée et raison sont facultatives : `30m`, `1h30m`, `1j`, `1w`.
 
 | Commande | Effet |
 | --- | --- |
-| `.warn [raison]` | Avertir (bouton **🧽 Retirer le warn**) |
-| `.unwarn` / `.resetwarns` | Retirer le dernier / tous les warns |
-| `.warns [@pseudo]` | Voir les warns (tout le monde) |
-| `.warnlimit 3` | Nombre de warns avant sanction |
-| `.warnaction mute\|ban\|kick` | Sanction automatique à la limite (mute = 24 h) |
+| `/ban`, `/mute [durée] [raison]` | Efface aussi le message visé, transféré d'abord dans les logs comme preuve. Boutons : 1 h, 24 h, 7 j, Annuler |
+| `/deban`, `/demute` | Revenir en arrière |
+| `/kick [raison]` | Expulser (peut revenir) |
+| `/warn [raison]` | Avertir : au 3ᵉ warn, mute de 24 h et compteur remis à zéro |
+| `/info` | La fiche : activité, sanctions, anciens noms, et des boutons pour agir |
+| `/logs` | Les dernières sanctions |
+| `/del`, `/purge`, `/pin`, `/unpin` | Ménage et épingles |
 
-### Notes, filtres et règles
-
-| Commande | Effet |
-| --- | --- |
-| `.save nom texte` | Créer une note (ou en réponse à un message / média) |
-| `#nom` ou `.get nom` | Afficher une note (tout le monde) |
-| `.notes` / `.clear nom` | Lister / supprimer |
-| `.filter mot réponse` | Réponse automatique quand quelqu'un écrit le mot (`"plusieurs mots"` entre guillemets) |
-| `.filters` / `.stop mot` | Lister / supprimer |
-| `.setrules texte` / `.rules` | Définir / afficher les règles |
-
-Variables utilisables (notes, filtres, règles, bienvenue) : `{mention}` `{name}` `{username}` `{id}` `{chat}` `{count}`.
-
-### Verrous
-
-`.lock type`, `.unlock type`, `.locks` pour l'état. Les admins ne sont jamais bloqués.
-
-- `liens` : supprime les liens et pubs des non-admins (avec un rappel « PUB = MUTE »)
-- `transferts` : supprime les messages transférés
-- `medias`, `stickers`, `sondages`, `apercus` : coupe ces droits Telegram
-- `tout` : groupe en lecture seule
-
-### IA
-
-- `/ia question` : FeurBot répond (français, second degré, réponses courtes).
-- `/ia` en réponse à un message : l'IA réagit à ce message.
-- Répondre à un message de l'IA continue la conversation (10 derniers échanges gardés).
-- 8 s minimum entre deux questions par personne ; `/ia on|off` pour les admins.
-- Chaque soir à 23 h, résumé court et drôle depuis le précédent : 3 à 5 puces d'une ligne (pseudos, moments marquants),
-  « moment du jour », « prix du jour »). `/resume` le publie tout de suite, `/resume on|off` (admins).
-  Les messages gardés pour ça (texte seulement) sont effacés une fois résumés, et au plus tard après 3 jours.
-- Modèle `openai/gpt-oss-120b` via Groq (secours : `qwen/qwen3.8-27b`). Clé dans la variable `GROQ_API_KEY`.
-
-### Anti-flood
-
-Actif par défaut en mode `normal`, réglé pour ne jamais gêner une vraie conversation :
-
-- **rafale** : 8 messages en 6 secondes (`doux` : 10, `strict` : 6) ;
-- **copier-coller** : le même message (ou sticker, ou photo) 4 fois en une minute (`doux` : 5, `strict` : 3) ;
-- un album photo ou des messages transférés ensemble comptent pour un seul ; admins et modos ne sont jamais concernés ;
-- sanction progressive sur 24 h : 1 min, puis 10 min, puis 1 h de mute. Les messages du flood sont effacés,
-  un bouton « ↩️ Annuler » permet à l'équipe de lever le mute, et un log `#FLOOD` part en privé.
-
-`/antiflood doux|normal|strict|off` (admins) pour régler ou couper.
-
-### Infos et outils
+### Admins du bot
 
 | Commande | Effet |
 | --- | --- |
-| `.info [@pseudo\|ID]` | Fiche : statut, activité, sanctions, warns, historique des pseudos et des noms |
-| `.logs [nombre]` | Dernières sanctions |
-| `.sangmata on\|off` | Annoncer dans le groupe les changements de pseudo / nom |
-| `.purge` | En réponse : efface tout jusqu'à la commande (1000 messages max) |
-| `.del` | Supprime le message visé |
-| `.pin [silence]` / `.unpin` | Épingler / désépingler |
-| `.report` (ou `@admin` en réponse) | Signaler un message aux admins (tout le monde) |
-| `.afk [raison]` (ou « brb ») | S'absenter : le bot prévient ceux qui te mentionnent (tout le monde) |
-| `.id`, `.ping` | Tout le monde |
+| `/reglages` | Un panneau de boutons : vert = activé, rouge = coupé |
+| `/mod`, `/unmod` | Nommer ou retirer un modo |
+| `/save nom texte`, `/clear nom` | Créer ou supprimer une note (texte ou média). `#regles` sert de règlement |
+| `/welcome` | Les textes et le média de bienvenue |
+| `/resume`, `/sondage` | Publier maintenant le résumé ou le sondage du jour |
+| `/backup`, `/restore` | Sauvegarder et restaurer la base |
 
-### Le feur
+**Modos** : ils sanctionnent, mais ne configurent rien et ne touchent ni à un autre modo ni à un admin. Ce ne sont pas des admins
+Telegram. Pour recevoir les alertes, chacun doit faire `/start` au bot en privé une fois.
 
-- Réponses automatiques (`/feur on|off`) : quoi → feur (ou quoicoubeh), et une fois sur deux oui → stiti,
-  non → bril, hein → deux / apagnan, comment → dant… (10 s minimum entre deux répliques)
-- « quoi (pas de feur) » → « Bien essayé. Feur. » ; quelqu'un qui écrit « feur » → « Tu fais mon travail ? »
-- Réactions : 🤡 sur les « quoi », 🤣 sur les « mdr ». Un message sur 500 reçoit un easter egg.
-- `/feurboard` : classement des « quoi », avec des titres débloqués à 10, 25, 50, 100 et 250.
+## L'univers FEUR
 
-### Jeux
+40 personnages animés, 53 objets vivants, un Mega FEUR en cinq versions : tout est décrit dans
+[`docs/univers-feur.md`](docs/univers-feur.md) (packs, formats, contraintes, audit de la première version, ajout d'une création).
 
-| Commande | Effet |
-| --- | --- |
-| `/flocko` | Ton taux de flocko : un nouveau tirage toutes les 12 h |
-| `/topflocko` | Classement en image style mème (bulles « quoi ? » / « feur. »), records de tous les temps, jamais remis à zéro ; ⬅️ page suivante, ➡️ page précédente |
-| `/roulette` | 1 chance sur 6 d'être mute 1 minute (les admins Telegram sont immunisés) |
-| `/duel @pseudo` | L'autre accepte avec un bouton, le perdant est mute 1 minute |
-| `/motinterdit` | Un mot secret par jour : le premier qui l'écrit explose (1 min de mute). L'admin le voit en privé |
+- La grille s'ouvre dans n'importe quelle conversation : `@feurzizibot`, un point, un mot (`.rire`, `.memes`, `.😂`, `.favoris`).
+- Les emojis des messages du bot sont ces objets vivants. Si Telegram en refuse un, l'emoji ordinaire prend sa place.
+- « quoi » : une réplique, souvent un sticker, 1 fois sur 25 un rare, 1 fois sur 100 le Mega FEUR.
 
-`/jeux on|off` coupe roulette et duels, `/motinterdit on|off` le mot interdit (admins).
+## Le videur
 
-### Fun
+Les **5 premiers messages** d'un nouveau sont vérifiés, ensuite on lui fait confiance :
 
-- `/blague`, `/pileouface`, `/de`, `/dard`, `/slot`, `/foot`, `/basket`, `/bowling`, `/boule question`, `/quoi`
-- `/couple` et `/elu` : tirés parmi les actifs de la semaine, fixes pour la journée
-- `/love @a @b`, `/qi @pseudo` : scores fixes pour la journée (pas de triche)
-- `/hack @pseudo` (faux piratage animé), `/clash @pseudo` (insulte vieille France), `/moqueur` en réponse
+- lien, transfert, contact, story, message d'un autre bot : retiré, avec une explication que lui seul voit ;
+- pub, arnaque ou vente repérée par l'IA : retiré, mute 24 h, et l'équipe reçoit l'alerte avec des boutons ;
+- dans le doute, ou si l'IA est en panne, le message passe. Un bot ajouté par un simple membre est mis dehors.
 
-### Musique (mode inline)
+## Anti-flood
+
+- **Rafale** : 8 messages en 6 secondes (`doux` : 10, `strict` : 6). Un album compte pour un message.
+- **Copier-coller** : le même message 4 fois en une minute (`doux` : 5, `strict` : 3).
+- Sanction progressive sur 24 h : 1 min, 10 min, puis 1 h de mute, avec un bouton « Annuler ». L'équipe n'est jamais concernée.
+
+## IA
+
+- Modèle `openai/gpt-oss-120b` via Groq (secours : `openai/gpt-oss-20b`), clé dans `GROQ_API_KEY`. Sans clé, tout le reste marche.
+- Le videur a son propre modèle (`qwen/qwen3.8-27b`) et son propre quota : bavarder avec l'IA ne le désarme pas.
+- Chaque soir : un sondage à 18 h, un résumé de 3 à 5 lignes à 23 h.
+- Garde-fous : 8 s entre deux questions, un quota par personne et par jour, et les liens ou `@` glissés dans une réponse sont neutralisés.
+- Les messages gardés pour le contexte (texte seulement) sont effacés au bout de 48 h.
+
+## Musique (mode inline)
 
 Dans n'importe quelle conversation, taper `@feurzizibot` puis un titre ou un artiste, sans appuyer sur Entrée :
 les morceaux de Deezer s'affichent avec leur pochette (Top France si rien n'est tapé).
@@ -156,17 +107,10 @@ Pour coller la pochette au fichier, le bot envoie l'extrait une seule fois en si
 privée de l'admin (`LOG_CHAT_ID`), l'efface aussitôt et garde le fichier en base pour les fois suivantes.
 Utilise l'API publique de Deezer (gratuite, sans clé). Les morceaux complets ne sont pas envoyés.
 
-### Mémoire du groupe
-
-- `/citer` en réponse : grave le message dans le livre d'or ; `/citation`, `/citation @pseudo`, `/citation 12` ;
-  `/delcitation 12` (admins et modos)
-- `/top` : bavards des 7 derniers jours, avec titres et le « fantôme »
-- `/anniv JJ/MM`, `/anniv off`, `/anniversaires` : le bot souhaite les anniversaires à minuit dans le groupe
-
-### Bienvenue
+## Bienvenue
 
 À chaque arrivée, une variante est tirée au hasard (jamais deux fois la même d'affilée) et personnalisée
-avec le nom et le numéro du membre. 12 variantes au second degré par défaut.
+avec le nom et le numéro du membre. Un seul accueil reste affiché : le nouveau remplace le précédent.
 
 - `/welcome` — voir l'état et un aperçu
 - `/welcome list`, `/welcome add texte`, `/welcome del 3` — gérer les variantes
@@ -190,10 +134,11 @@ reçue continue de servir. Le média se règle toujours ici.
 ## Performances
 
 - Serveur Railway à Amsterdam (`eu-west`), à côté des serveurs de Telegram.
-- Réglages, filtres, AFK, modos et profils connus gardés en mémoire : un message ordinaire ne lit plus la base.
+- Réglages, modos, admins et compteurs gardés en mémoire : un message ordinaire ne lit pas la base.
 - SQLite en WAL avec `synchronous=NORMAL` ; `uvloop` et `orjson` pour la boucle et le JSON.
-- `/topflocko` : image dessinée en ~15 ms (fond mis en cache, JPEG), photos de profil attendues 2 s maximum,
-  et image réutilisée telle quelle tant que le classement ne change pas. Pillow n'est chargé qu'au premier appel.
+- Images dessinées en quelques dizaines de millisecondes, réutilisées telles quelles tant que le classement ne change pas.
+- Les emojis et stickers sont déjà chez Telegram : le bot n'envoie que leur identifiant.
+- Mesuré sans le réseau : 0,5 ms de calcul par message, 500 messages d'un coup en 0,2 s, une image en 10 à 30 ms.
 
 ## Logs
 
@@ -233,17 +178,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 BOT_TOKEN=... CHAT_ID=... ADMIN_IDS=... .venv/bin/python -m feurbot
 ```
 
-Tests (sans réseau, API Telegram simulée) :
+Tests : de faux membres parlent au vrai bot, face à un faux Telegram, sans réseau.
 
 ```bash
-.venv/bin/python tests/smoke.py
+.venv/bin/python tests/smoke.py            # tout, en 2 secondes
+.venv/bin/python tests/smoke.py duel top   # seulement les tests dont le nom contient un de ces mots
 ```
 
-## Déploiement Railway
-
-Service `FeurGestion` dans le projet `daring-spirit`, construit avec le `Dockerfile` (détecté tout seul), 1 seule instance,
-volume monté sur `/data` pour la base. Déployer :
-
-```bash
-railway up --service FeurGestion --detach
-```
+La review complète qui a mené à cette version : [`docs/review-bot.md`](docs/review-bot.md).

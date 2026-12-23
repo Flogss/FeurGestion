@@ -1,0 +1,615 @@
+{
+ "packs": {
+  "persos": "https://t.me/addemoji/feur_by_feurzizibot",
+  "objets": "https://t.me/addemoji/objetsfeur_by_feurzizibot",
+  "mega": "https://t.me/addemoji/megafeur_by_feurzizibot",
+  "megafixe": "https://t.me/addemoji/megafixe_by_feurzizibot",
+  "stickers": "https://t.me/addstickers/stickersfeur_by_feurzizibot"
+ },
+ "icones": {
+  "✅": "5865939708650987794",
+  "❌": "5863896012887696365",
+  "⛔": "5863753681966473196",
+  "🔇": "5864031269997781360",
+  "🔊": "5863848459009794693",
+  "👢": "5863900294970089720",
+  "⚠": "5864030423889224669",
+  "🛡": "5865944016503185396",
+  "👑": "5864125948256855180",
+  "⏱": "5864177483569440249",
+  "✏": "5864092383087437263",
+  "🗑": "5863782952168597292",
+  "🌊": "5863903748123796613",
+  "🚨": "5864124672651568548",
+  "👤": "5864050064774668094",
+  "📊": "5863872300373254750",
+  "🏆": "5863781337260893377",
+  "🧪": "5863788333762618148",
+  "🔫": "5863754656924049983",
+  "⚔": "5863931270274228006",
+  "🤖": "5863746019744817905",
+  "📰": "5864239150709875097",
+  "🎵": "5864046718995145801",
+  "💾": "5864155751034920895",
+  "⚙": "5866088937289687133",
+  "👋": "5864161313017569643",
+  "🕵": "5866485719253393528",
+  "📌": "5864065462232425158",
+  "❓": "5864016997821456382",
+  "💥": "5863955816012325473",
+  "💬": "5866051463700030147",
+  "🔒": "5864219844831879727",
+  "🆓": "5863844657963738405",
+  "🎮": "5866275467719352815",
+  "🎖": "5864057881615147988",
+  "🥇": "5863954368608346942",
+  "🥈": "5863777905582023413",
+  "🥉": "5863859252262610638",
+  "✨": "5864051568013221398",
+  "🔔": "5866377447422828399",
+  "🗳": "5866413439248769495",
+  "📥": "5863712583424418806",
+  "ℹ": "5863893066540131415",
+  "🔗": "5865957197757816718",
+  "⏳": "5866202934311658403",
+  "🎯": "5864208553362858677",
+  "📈": "5864106303076443305",
+  "🔍": "5864210473213239501",
+  "📎": "5863811131449024470",
+  "🤡": "5863874104259519412",
+  "👀": "5864204730841965115",
+  "🔥": "5863992061241337080"
+ },
+ "lettres": [
+  "5863691198782250511",
+  "5864045559353976238",
+  "5864144073018842696",
+  "5865985407103016960"
+ ],
+ "mega": [
+  [
+   "5863799955944120754",
+   "5864160355239863582",
+   "5863782552736636963",
+   "5863764462334386514",
+   "5866052292628717923",
+   "5864019102355432291",
+   "5865961093293154545",
+   "5866491036422906311"
+  ],
+  [
+   "5864183500818620579",
+   "5863837146065937691",
+   "5864206745181626771",
+   "5863775874062493055",
+   "5863995510100074756",
+   "5863858161340916077",
+   "5863734427628085968",
+   "5863890201796944019"
+  ],
+  [
+   "5864009915420386360",
+   "5863744520801230924",
+   "5866137268556669011",
+   "5864181155766479322",
+   "5863974851307381353",
+   "5864228473421177052",
+   "5864212311459244812",
+   "5863706364311775588"
+  ],
+  [
+   "5863862001041679535",
+   "5866351772108333753",
+   "5866123833898967109",
+   "5864146052998767588",
+   "5863726962974925328",
+   "5863871565933848830",
+   "5864035766828540583",
+   "5864130268993954392"
+  ],
+  [
+   "5863979008835723987",
+   "5863798624504260553",
+   "5864069331997959210",
+   "5863987736209269594",
+   "5863845989403599294",
+   "5864037703858791018",
+   "5863974739638232040",
+   "5866344011102431725"
+  ],
+  [
+   "5863974447580459432",
+   "5863878970457466364",
+   "5863929148560384953",
+   "5863727602925059061",
+   "5864061755675647936",
+   "5866327230665204429",
+   "5864183200170909685",
+   "5864048767694544606"
+  ]
+ ],
+ "megafixe": [
+  [
+   "5866355173722435825",
+   "5864060819372777498",
+   "5864243187979133365",
+   "5864031343012225856",
+   "5864243999727954460",
+   "5863728255760081235",
+   "5863818497317937942",
+   "5864186378446710379"
+  ],
+  [
+   "5863966166883508526",
+   "5863706759448764698",
+   "5863696421462483298",
+   "5866106018374624706",
+   "5863805109904876591",
+   "5863734251534426456",
+   "5866082202780966727",
+   "5863821731428311752"
+  ],
+  [
+   "5863832335702564837",
+   "5863728388904067430",
+   "5863831785946752592",
+   "5866319156126687292",
+   "5864129959756308844",
+   "5863963808946468020",
+   "5863853497006432485",
+   "5863873502964097105"
+  ],
+  [
+   "5863915967305752813",
+   "5866354727045834004",
+   "5864191257529559677",
+   "5866458441916096280",
+   "5866269175592264508",
+   "5866359378495414868",
+   "5863805105609907666",
+   "5864008553915753698"
+  ],
+  [
+   "5864207213333063541",
+   "5863690314018988197",
+   "5866158240881975804",
+   "5863726885665515247",
+   "5864162159126127364",
+   "5863739882236550872",
+   "5866254886236069280",
+   "5863870711235355731"
+  ],
+  [
+   "5863963499708820135",
+   "5863929569467179435",
+   "5864011577572729590",
+   "5864091167611692000",
+   "5863785181256624890",
+   "5863738104120090855",
+   "5864056614599795593",
+   "5864092434627044793"
+  ]
+ ],
+ "vide": "5863750426381262587",
+ "film": "CgACAgQAAxkDAAIBo2ssL-9waCr5K3_6I4uGOLP0nD1kAAIIJAACxD1gUTNC_BHNtHMzPQQ",
+ "familles": {
+  "feur": {
+   "titre": "FEUR",
+   "visage": "feur",
+   "noms": [
+    "feur",
+    "star",
+    "feu",
+    "cheh",
+    "doigt",
+    "coiffe",
+    "coeur",
+    "danse",
+    "juge",
+    "fete",
+    "greve",
+    "carre",
+    "bravo",
+    "dodo",
+    "vent",
+    "legende"
+   ]
+  },
+  "memes": {
+   "titre": "Memes",
+   "visage": "moai",
+   "noms": [
+    "toutvabien",
+    "moai",
+    "chouette",
+    "pnj",
+    "chat",
+    "nerd",
+    "clown",
+    "bonk",
+    "popcorn",
+    "pigeon",
+    "rateau",
+    "chargement",
+    "mytho",
+    "rouleau",
+    "vent",
+    "quoi",
+    "carre"
+   ]
+  },
+  "reactions": {
+   "titre": "Réactions",
+   "visage": "choc",
+   "noms": [
+    "rire",
+    "choc",
+    "rage",
+    "pleure",
+    "mort",
+    "seum",
+    "facepalm",
+    "panique",
+    "bravo",
+    "cheh",
+    "coeur",
+    "popcorn",
+    "doigt",
+    "dodo",
+    "fete"
+   ]
+  },
+  "rares": {
+   "titre": "Rares",
+   "visage": "legende",
+   "noms": [
+    "legende",
+    "perche",
+    "mort",
+    "danse",
+    "coiffe",
+    "moai",
+    "mega",
+    "megafixe"
+   ]
+  }
+ },
+ "creations": {
+  "feur": {
+   "titre": "La signature",
+   "emojis": "🔥 😎 😉",
+   "mots": "feur coiffeur banane classe",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-68b4tPmNn3K_CyeU9Vl48uAAL3HwACBe1hUc7vNIoXrtONPQQ",
+   "emoji": "5864099418243867657"
+  },
+  "rire": {
+   "titre": "Mort de rire",
+   "emojis": "😂 🤣 😆",
+   "mots": "mdr ptdr rire lol",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5QJfVuJ6MK6aqh_1VS-yhBAALxIgACkuloUS60rmsESj34PQQ",
+   "emoji": "5863726172700942227"
+  },
+  "rage": {
+   "titre": "Crash out",
+   "emojis": "😡 🤬 😤",
+   "mots": "rage colère énervé crash",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4Zs5n6E1X58nyKVbDCLxiOAAJPIAACU_JoUVGakkaD_ai9PQQ",
+   "emoji": "5863952358563651899"
+  },
+  "star": {
+   "titre": "Aura infinie",
+   "emojis": "💅 💁 😌",
+   "mots": "star aura rizz stylé cheveux",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5MaRPFFWP0bZq3MW0V9a_4AALEIAACBLtgUQchOisrS1WJPQQ",
+   "emoji": "5863964912753058915"
+  },
+  "danse": {
+   "titre": "Disco",
+   "emojis": "🕺 💃 🪩",
+   "mots": "danse disco soirée afro",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4FPMLt-E7wvulWD_Xyv1zWAAI-HwACKwdhUaYo8ozwjbQDPQQ",
+   "emoji": "5863761580411331175"
+  },
+  "choc": {
+   "titre": "Chokbar",
+   "emojis": "😱 🤯 😮",
+   "mots": "choc chokbar choqué wtf",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7U62uSKTU6h0LUkGIVzG-oAAK_IAACdwVhUS7zw2pkxdHRPQQ",
+   "emoji": "5863929247344632353"
+  },
+  "pleure": {
+   "titre": "Les grandes eaux",
+   "emojis": "😭 😢 🥲",
+   "mots": "pleure triste larmes snif",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7Jew5Xf72IvFBN8FVhzhOXAAIoJgAC6AJoUV-Ddc4nktvjPQQ",
+   "emoji": "5864202252645835856"
+  },
+  "feu": {
+   "titre": "Banger",
+   "emojis": "❤️‍🔥 🔥",
+   "mots": "feu banger incendie lourd",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7T_Vxf-YFwCCNxR64NJWiAAALOIwAC6YxgUT87ObhG54AyPQQ",
+   "emoji": "5863992061241337080"
+  },
+  "cheh": {
+   "titre": "CHEH",
+   "emojis": "🫵 😝 😏",
+   "mots": "cheh bienfait tiens karma",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5F0ajHFX24Uns_Kz0QT0v2AAJEJAAC1WBoUScHkSYd0SRjPQQ",
+   "emoji": "5863765883968562142"
+  },
+  "bravo": {
+   "titre": "Bravo champion",
+   "emojis": "👏 🙄",
+   "mots": "bravo gg applaudir ironie",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6TtN8eDIPtDxft5qiDF9rXAAL9IQAC_nRoUQ_aeGjfxjq7PQQ",
+   "emoji": "5863776105990725893"
+  },
+  "perche": {
+   "titre": "Perché",
+   "emojis": "😵‍💫 🥴 🤪",
+   "mots": "perché délire espace canard",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6hVomtny-qOGrY_l5DEM6wAAKnIAAC-5xgUbK5CjULcWtpPQQ",
+   "emoji": "5864027864088714785"
+  },
+  "juge": {
+   "titre": "Coupable",
+   "emojis": "⚖️ 👨‍⚖️",
+   "mots": "juge coupable tribunal ban",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6hx8kn4kP3lz-WuYIhdBF5AAKcIwACuJtgURVjPMcPp_B1PQQ",
+   "emoji": "5864103648786654215"
+  },
+  "dodo": {
+   "titre": "Dodo",
+   "emojis": "😴 💤 🥱",
+   "mots": "dodo nuit sommeil ennui",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4j5TaZKcP_WA1XAkQQ3VlrAAIjIQACcxVoUa9242eMrAoQPQQ",
+   "emoji": "5864184308272472142"
+  },
+  "fete": {
+   "titre": "La fête",
+   "emojis": "🥳 🎉 🎊",
+   "mots": "fête anniv confettis joyeux",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5gJDS6ESvMW4TUA29-A1eOAAJuIQACiZphUYSX-k7IThorPQQ",
+   "emoji": "5863760545324212229"
+  },
+  "panique": {
+   "titre": "Chauve",
+   "emojis": "😰 😨 🫨",
+   "mots": "panique chauve stress secours",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5EqqX-jhNvLiVIgbmLQPB6AAKhIAACu3VgUTVuYNTkT96OPQQ",
+   "emoji": "5863997734893135167"
+  },
+  "doigt": {
+   "titre": "À la manivelle",
+   "emojis": "🖕",
+   "mots": "doigt dégage manivelle",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7cxIRqZNmHO9tHTz_2rKw0AALiIgACom9hUY0B4UY5Bz-uPQQ",
+   "emoji": "5863985159228892210"
+  },
+  "legende": {
+   "titre": "FEUR en or",
+   "emojis": "👑 🤩 🌟",
+   "mots": "légende or rare roi goat",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5csjTKOnvdRhKCLTsgu77TAAJIQQACtBVgUat_RNU5Z8b4PQQ",
+   "emoji": "5864156051682632477"
+  },
+  "coiffe": {
+   "titre": "Le coif-feur",
+   "emojis": "💇 ✂️ 💈",
+   "mots": "coiffeur coupe ciseaux",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6r_rBTJrrRMDPQSH4adGbiAAKwIgACNNZgUZ0Oxvop8oCFPQQ",
+   "emoji": "5864027606390677883"
+  },
+  "vent": {
+   "titre": "Le bide",
+   "emojis": "🍃 🦗 😶",
+   "mots": "vent bide silence malaise",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5deQveRMTr_pDWTsMj8iu2AALHIAACvE9hUSu0ESiIQIlvPQQ",
+   "emoji": "5863990072671478899"
+  },
+  "coeur": {
+   "titre": "Coup de foudre",
+   "emojis": "😍 ❤️ 🥰",
+   "mots": "amour coeur love crush",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5kRA7YyqNymPdgV4eoWyEuAAIFIQACujphUQ85OJ_LvLStPQQ",
+   "emoji": "5863734655261352342"
+  },
+  "quoi": {
+   "titre": "QUOI ?",
+   "emojis": "❓ 🤔 😯",
+   "mots": "quoi hein question",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4Y-sBszR5UVnp89H3ET62LAAIhIgACZCFgUVINTw5VPQ5rPQQ",
+   "emoji": "5863883080741168819"
+  },
+  "toutvabien": {
+   "titre": "Tout va bien",
+   "emojis": "🙃 ☕ 😅",
+   "mots": "toutvabien fine calme café",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5Trnaksig6U4w-_SsMBs-zAAK7IgACFrBhUQjCIXYvYspPPQQ",
+   "emoji": "5863868275988903388"
+  },
+  "nerd": {
+   "titre": "Euh… techniquement",
+   "emojis": "🤓 ☝️",
+   "mots": "nerd techniquement intello",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4OyOOX47Fu-fXDJc2w3Z21AAKSJQACdGpgUaaVtuyRxIXDPQQ",
+   "emoji": "5864133159506944277"
+  },
+  "popcorn": {
+   "titre": "Il se régale",
+   "emojis": "🍿 🎬",
+   "mots": "popcorn drama clash embrouille",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-502BkumG1x0VCk4d2nqUiJAAIfIgACIXBhUTdXv2TOFWKAPQQ",
+   "emoji": "5863959415194919778"
+  },
+  "chargement": {
+   "titre": "Bloqué à 99 %",
+   "emojis": "⏳ 🧠 ⌛",
+   "mots": "chargement lag cerveau 99",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-47ByVUeTXnDsyZ6hetc60qAAK1IAACF-dgUVOcDJ0FiXoxPQQ",
+   "emoji": "5863855382497078191"
+  },
+  "bonk": {
+   "titre": "BONK",
+   "emojis": "🔨 😵 🤕",
+   "mots": "bonk batte tape chut",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4Vll3yycdUpwMCwxPkUXfvAAL8IQACkQphURI2Jy_uB57-PQQ",
+   "emoji": "5863842042328653726"
+  },
+  "chouette": {
+   "titre": "Le malaise",
+   "emojis": "👀 🦉 😬",
+   "mots": "malaise gênant regard chouette",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6CYvRMU1AjHPEWfMrYl6K3AAKMIgACd8thUTAula7Qzr_8PQQ",
+   "emoji": "5864204730841965115"
+  },
+  "clown": {
+   "titre": "Le clown, c'est moi",
+   "emojis": "🤡 🎪",
+   "mots": "clown guignol honte",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5AlUOeQjpEad4R_KN835k2AAIUIQACU7dgUcCERhZFbv0oPQQ",
+   "emoji": "5863874104259519412"
+  },
+  "pnj": {
+   "titre": "PNJ",
+   "emojis": "😐 😶",
+   "mots": "pnj npc vide passant",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7dmhH4Eh591Zzsj_Q9U1V4AAJnJAACcqVhUQp5fOH2QFB9PQQ",
+   "emoji": "5863727706004268501"
+  },
+  "rateau": {
+   "titre": "Le râteau",
+   "emojis": "🥀 💔 💐",
+   "mots": "râteau recalé friendzone fleurs",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6qnMjLS2Imlzx_IVHEwHPUAALVJQACnxpgUWigNGBFl_Z8PQQ",
+   "emoji": "5863864676806303855"
+  },
+  "chat": {
+   "titre": "T'inquiète, ça va",
+   "emojis": "👍 😿 🥺",
+   "mots": "chat çava pouce triste",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7U2Dl8VzI5tRBoWMyxcWFaAAJBIwAC4oJhUQTxNV74kPnUPQQ",
+   "emoji": "5864035887087625582"
+  },
+  "pigeon": {
+   "titre": "Bof",
+   "emojis": "🤷 🐦 🥖",
+   "mots": "pigeon bof jsp osef paris",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5Ca8mngvKpxm-u1O-oEDCpAAI_IwACPVJoUZG95C0Tsk41PQQ",
+   "emoji": "5863709967789336009"
+  },
+  "moai": {
+   "titre": "Le moaï",
+   "emojis": "🗿",
+   "mots": "moai sigma silence basse",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4jt1ECFTbWbXkFpJGK82TlAAJFJwACcM9hUeaBLW2GlJhmPQQ",
+   "emoji": "5863739409790152152"
+  },
+  "carre": {
+   "titre": "C'est carré",
+   "emojis": "👌 📐 🟥",
+   "mots": "carré ok validé propre",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5iZ1OwF9JiZ0JWGX1aSasMAAI2IQAC_algUXutTilIzqNTPQQ",
+   "emoji": "5864023066610249448"
+  },
+  "mort": {
+   "titre": "Je suis mort",
+   "emojis": "💀 ☠️",
+   "mots": "mort crâne squelette dead",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5iF1kYPEZzwc3tkaEAARPd_gACsCMAAmiKaVGz381PjRSfzj0E",
+   "emoji": "5864108716848062967"
+  },
+  "rouleau": {
+   "titre": "Au bout du rouleau",
+   "emojis": "🧻 😩 😮‍💨",
+   "mots": "rouleau fatigué fini épuisé",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4WxwJ4kV-EDLCDaGOhAp48AAJXKgAC-aphUTf-lw4awS_mPQQ",
+   "emoji": "5864157675180270300"
+  },
+  "seum": {
+   "titre": "Le seum",
+   "emojis": "😒 🌧 ☹️",
+   "mots": "seum dégoûté nuage boude",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-5jHhnfifKDUcY7VKoLA5AjAALHIwACOfBhUaCY086qfUlxPQQ",
+   "emoji": "5863948978424389147"
+  },
+  "facepalm": {
+   "titre": "Non mais sérieux",
+   "emojis": "🤦",
+   "mots": "facepalm sérieux honte abusé",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4bLy0GuAqS9jyQ9JHcV-_BAAJxJAAClZJgUctijO6FLAvjPQQ",
+   "emoji": "5863849129024693104"
+  },
+  "mytho": {
+   "titre": "Mytho",
+   "emojis": "🤥",
+   "mots": "mytho menteur nez pinocchio",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-61gVk7j2cJP340Hx1XO--sAAKmIAACAetgUcRknhyXlQ-jPQQ",
+   "emoji": "5863972806902948223"
+  },
+  "greve": {
+   "titre": "En grève",
+   "emojis": "✊ 🪧 🙅",
+   "mots": "grève non refus jamais",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-4KXq4QKPLw7X17tNd5iZhbAAJcIgACxYphUZGPZaFUQKZbPQQ",
+   "emoji": "5863844898481907368"
+  },
+  "mega": {
+   "titre": "Mega FEUR animé",
+   "emojis": "💥 🔥",
+   "mots": "mega feur géant énorme",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-6anzHOsCLEW1jXD4xHmECKAAJxIQACVIRpUXb2OJ8-0uxwPQQ",
+   "emoji": null
+  },
+  "megafixe": {
+   "titre": "Mega FEUR",
+   "emojis": "🧱 🔥",
+   "mots": "mega feur géant fixe",
+   "lot": 1,
+   "sticker": "CAACAgQAAxUAAWssL-7E5_lofF9kpcX3zxAyAWQRAAL_IQACg9VgUXlqrpG79KiSPQQ",
+   "emoji": null
+  }
+ }
+}

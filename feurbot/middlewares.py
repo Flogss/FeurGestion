@@ -8,7 +8,7 @@ from aiogram import BaseMiddleware, Bot
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.exceptions import TelegramRetryAfter, TelegramServerError
 from aiogram.methods import GetUpdates
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from .config import Config
 from .db import Database, full_name
@@ -38,6 +38,20 @@ class RetryMiddleware(BaseRequestMiddleware):
                 raise
             await asyncio.sleep(1)
         return await make_request(bot, method)
+
+
+class GenuineButtons(BaseMiddleware):
+    """Un Telegram bricolé peut envoyer n'importe quel texte de bouton : on n'accepte que ceux affichés sous le message."""
+
+    async def __call__(self, handler: Callable, event: CallbackQuery, data: dict[str, Any]) -> Any:
+        message = event.message
+        if isinstance(message, Message) and (message.reply_markup or not message.ephemeral_message_id):
+            rows = message.reply_markup.inline_keyboard if message.reply_markup else []
+            if not any(button.callback_data == event.data for row in rows for button in row):
+                log.info("Bouton refusé : %s, pressé par %s", event.data, event.from_user.id)
+                await event.answer()  # aussi un double clic : le message a déjà changé
+                return None
+        return await handler(event, data)
 
 
 Handler = Callable[[Message, dict[str, Any]], Awaitable[Any]]
