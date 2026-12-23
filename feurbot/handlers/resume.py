@@ -100,7 +100,7 @@ async def summary_loop(bot: Bot, db: Database, cfg: Config) -> None:
         if ai.enabled() and await is_on(db, "resume"):
             await post_summary(bot, db, cfg)
 
-    await every_day(SUMMARY_HOUR, cfg, job)
+    await every_day("Résumé", SUMMARY_HOUR, bot, db, cfg, job)
 
 
 async def post_poll(bot: Bot, db: Database, cfg: Config) -> None:
@@ -123,7 +123,7 @@ async def poll_loop(bot: Bot, db: Database, cfg: Config) -> None:
         if ai.enabled() and await is_on(db, "sondage"):
             await post_poll(bot, db, cfg)
 
-    await every_day(POLL_HOUR, cfg, job)
+    await every_day("Sondage", POLL_HOUR, bot, db, cfg, job)
 
 
 @router.message(Command("resume", "résumé", "recap", "sondage", prefix=PREFIXES, ignore_case=True), IsAdmin())

@@ -1,9 +1,8 @@
-"""Blagues, répliques au second degré et l'art ancestral du « quoi → feur »."""
+"""Les phrases toutes faites : sanctions, roulette, insultes vieille France (le « quoi → feur » est dans moteur.py)."""
 
 import random
-import re
 
-from .univers import FEUR, emoji
+from .moteur import draw
 
 # Petite phrase ajoutée sous les messages du bot, selon la situation
 QUIPS = {
@@ -49,76 +48,10 @@ QUIPS = {
     ],
 }
 
-# Dernier mot du message -> chute. Le « quoi » répond toujours, le reste une fois sur quatre.
-QUOI_ANSWERS = [
-    FEUR, FEUR, FEUR, FEUR, "feur. Désolé, c'est plus fort que moi.",
-    f"{emoji('quoi')} → {emoji('bonk')}", f"coif<b>feur</b> {emoji('coiffe')}",
-]
-FEUR_RULES = [
-    (re.compile(r"(?:quoi+|koi+|kwa+|quoa+|koa+)"), QUOI_ANSWERS),
-    (re.compile(r"pourquoi+"), ["pour feur"]),
-    (re.compile(r"oui+"), ["stiti 🤡"]),
-    (re.compile(r"ouai+s?"), ["stern"]),
-    (re.compile(r"non+"), ["bril"]),
-    (re.compile(r"hei+n+"), ["deux", "apagnan"]),
-    (re.compile(r"comment"), ["dant 🛡"]),
-    (re.compile(r"qui+"), ["rikou"]),
-    (re.compile(r"quand"), ["dide"]),
-    (re.compile(r"moi"), ["sissure ✨"]),
-    (re.compile(r"toi"), ["lette 🗑"]),
-    (re.compile(r"[çcs]a"), ["pristi"]),
-    (re.compile(r"mais"), ["zon"]),
-    (re.compile(r"a+h+"), ["bricot 🔥"]),
-]
-_WORD = re.compile(r"[a-zàâçéèêëîïôûùüÿœæ]+")
-_QUOI = FEUR_RULES[0][0]
-# « quoi (pas de feur) », « quoi sans feur »... : les petits malins
-_ANTI_FEUR = re.compile(r"\b(?:pas|sans|no|anti|stop|interdit)\s+(?:de\s+|d'|le\s+)?feur", re.I)
-_LAUGH = re.compile(r"\b(?:mdr+|ptdr+|xptdr+|lol+|mort de rire|jpp+)\b", re.I)
-
-
-class FeurResult:
-    def __init__(self, answer: str | None = None, is_quoi: bool = False, reaction: str | None = None) -> None:
-        self.answer = answer
-        self.is_quoi = is_quoi
-        self.reaction = reaction
-
-
-def analyze(text: str) -> FeurResult:
-    """Ce que le bot répond (et la réaction qu'il met) à un message ordinaire."""
-    lowered = text.lower()
-    words = _WORD.findall(lowered)
-    laugh = "🤣" if _LAUGH.search(lowered) else None
-    if not words:
-        return FeurResult(reaction=laugh)
-    last = words[-1]
-
-    if _ANTI_FEUR.search(lowered) and any(_QUOI.fullmatch(word) for word in words):
-        return FeurResult("Bien essayé. Feur.", is_quoi=True, reaction="🤡")
-    if last == "feur":
-        return FeurResult("Tu fais mon travail maintenant ? 💥", reaction=laugh)
-    for index, (pattern, answers) in enumerate(FEUR_RULES):
-        if pattern.fullmatch(last):
-            if index == 0:
-                return FeurResult(random.choice(answers), is_quoi=True, reaction="🤡")
-            if random.random() < 0.25:
-                return FeurResult(random.choice(answers), reaction=laugh)
-            break
-    return FeurResult(reaction=laugh)
-
 
 def quip(kind: str) -> str:
-    return random.choice(QUIPS[kind])
+    return draw(f"quip:{kind}", QUIPS[kind])
 
-
-# Nombre de « quoi » -> titre (record du groupe avant la refonte : 7)
-FEUR_TITLES = {
-    3: "Victime certifiée",
-    7: "Client fidèle du feur",
-    15: "Abonné au feur",
-    30: "Légende du quoi",
-    60: "Le quoi incarné",
-}
 
 ROULETTE_SAFE = ["Clic. Tu vis.", "Clic. Ouf.", "Clic. Ta mère peut dormir tranquille.", "Clic. Le barillet t'aime bien. Lui."]
 ROULETTE_DEAD = [

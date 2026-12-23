@@ -4,7 +4,9 @@ from .config import Config
 from .db import Database
 from .handlers import (
     backup,
+    collection,
     emojis,
+    erreurs,
     events,
     games,
     help,
@@ -22,15 +24,18 @@ from .handlers import (
     videur,
     welcome,
 )
-from .middlewares import GenuineButtons, GroupMiddleware
+from .middlewares import GenuineButtons, GroupMiddleware, Usage
 
 
 def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
     dp = Dispatcher(cfg=cfg, db=db)
     dp.message.outer_middleware(GroupMiddleware(db, cfg))
     dp.callback_query.outer_middleware(GenuineButtons())
+    dp.message.middleware(Usage(db))
+    dp.callback_query.middleware(Usage(db))
     # L'ordre compte : commandes d'abord, répliques aux non-admins ensuite, messages ordinaires en dernier
     dp.include_routers(
+        erreurs.router,
         moderation.router,
         videur.router,
         reglages.router,
@@ -38,6 +43,7 @@ def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
         tools.router,
         games.router,
         profil.router,
+        collection.router,
         ia.router,
         resume.router,
         emojis.router,

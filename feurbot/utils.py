@@ -2,17 +2,25 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import datetime, timedelta
 from html import escape
 
 from aiogram import Bot
 from aiogram.enums import ChatMemberStatus, ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
-from aiogram.types import CallbackQuery, EphemeralMessageParameters, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    CallbackQuery,
+    EphemeralMessageParameters,
+    InlineKeyboardMarkup,
+    Message,
+    ReactionTypeCustomEmoji,
+    ReactionTypeEmoji,
+)
 
 from .config import Config
 from .db import Database
+from .premium import custom_id
 
 log = logging.getLogger(__name__)
 
@@ -90,9 +98,47 @@ async def whisper(message: Message, text: str, reply_markup: InlineKeyboardMarku
         delete_later(message.bot, sent.chat.id, sent.message_id, 20)
 
 
+async def whisper_to(bot: Bot, chat_id: int, user_id: int, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
+    """Message que seule cette personne voit, même si elle n'a rien demandé (un bot admin en a le droit). Refusé : tant pis."""
+    try:
+        await bot.send_message(
+            chat_id, text, reply_markup=reply_markup,
+            ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=user_id) if chat_id != user_id else None,
+        )
+    except TelegramAPIError as exc:
+        log.info("Message pour %s seul non remis : %s", user_id, exc)
+
+
+_own_reactions = {"allowed": True}
+
+
+async def react(message: Message, emoji: str) -> None:
+    """Réagit avec notre version de l'emoji si le groupe permet ces réactions-là, sinon avec l'emoji ordinaire."""
+    face = custom_id(emoji) if _own_reactions["allowed"] else None
+    if face:
+        try:
+            await message.react([ReactionTypeCustomEmoji(custom_emoji_id=face)])
+            return
+        except TelegramBadRequest as exc:
+            if "not found" in exc.message:
+                return  # le message a disparu entre-temps
+            _own_reactions["allowed"] = False
+            log.info("Réactions avec nos emojis refusées ici : %s", exc.message)
+        except TelegramAPIError as exc:
+            log.debug("Réaction impossible : %s", exc)
+            return
+    try:
+        await message.react([ReactionTypeEmoji(emoji=emoji)])
+    except TelegramAPIError as exc:
+        log.debug("Réaction impossible : %s", exc)
+
+
+pace = {"factor": 1.0}  # réglage « Attente entre deux commandes » (/reglages)
+
+
 async def too_fast(message: Message, key: str, seconds: float) -> bool:
     """Délai entre deux usages d'une commande. On le dit à la personne, et à elle seule : un bot muet passe pour cassé."""
-    if not on_cooldown(key, seconds):
+    if not on_cooldown(key, seconds * pace["factor"]):
         return False
     await whisper(message, "⏳ Doucement, réessaie dans un instant.")
     return True
@@ -161,25 +207,46 @@ async def _delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -
         pass
 
 
-def delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -> None:
-    """Supprime un message après `delay` secondes, sans bloquer."""
-    task = asyncio.create_task(_delete_later(bot, chat_id, message_id, delay))
+def background(work: Coroutine) -> None:
+    """Lance `work` sans l'attendre (et sans que Python l'oublie en route)."""
+    task = asyncio.create_task(work)
     _background.add(task)
     task.add_done_callback(_background.discard)
 
 
-async def every_day(hour: int, cfg: Config, job: Callable[[], Awaitable]) -> None:
-    """Tourne en fond : lance `job` chaque jour à `hour` h (heure du groupe). Une erreur n'arrête jamais la boucle."""
-    now = datetime.now(cfg.tz)
+def delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -> None:
+    """Supprime un message après `delay` secondes, sans bloquer."""
+    background(_delete_later(bot, chat_id, message_id, delay))
+
+
+RETRY_AFTER = 600
+
+
+async def every_day(name: str, hour: int, bot: Bot, db: Database, cfg: Config, job: Callable[[], Awaitable]) -> None:
+    """Tourne en fond : lance `job` chaque jour à `hour` h (heure du groupe).
+
+    Une panne est réessayée deux fois à dix minutes d'écart, puis signalée à l'admin. Un redémarrage dans les deux heures
+    qui suivent l'heure prévue ne fait pas sauter le rendez-vous.
+    """
+    key, now = f"fait:{name}", datetime.now(cfg.tz)
     next_run = now.replace(hour=hour, minute=0, second=0, microsecond=0)
-    if next_run <= now:
+    last = await db.get_setting(key)
+    missed = last not in (None, db.today()) and timedelta(0) <= now - next_run < timedelta(hours=2)
+    if next_run <= now and not missed:
         next_run += timedelta(days=1)
     while True:
-        await asyncio.sleep(next_run.timestamp() - time.time())  # en secondes réelles : juste aussi au changement d'heure
-        try:
-            await job()
-        except Exception:
-            log.exception("Tâche de %s h : échec", hour)
+        await asyncio.sleep(max(0, next_run.timestamp() - time.time()))  # en secondes réelles : juste aussi au changement d'heure
+        for left in (2, 1, 0):
+            try:
+                await job()
+                break
+            except Exception as exc:
+                log.exception("%s : échec", name)
+                if left:
+                    await asyncio.sleep(RETRY_AFTER)
+                else:
+                    await send_log(bot, cfg, f"⚠️ <b>{name}</b> : trois essais, trois échecs.\n{escape(shorten(str(exc) or type(exc).__name__, 300))}")
+        await db.set_setting(key, db.today())
         next_run += timedelta(days=1)  # à partir de l'heure prévue : un réveil en avance ne publie pas deux fois
 
 

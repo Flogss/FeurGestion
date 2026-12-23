@@ -21,6 +21,7 @@ from aiogram.types import (
 from ..config import Config
 from ..db import Database, full_name
 from ..filters import IsMember
+from ..progression import CROWNED, TITLES, title_of
 from ..targets import Target, reply_error, resolve_target
 from ..utils import PREFIXES, format_duration, on_cooldown, too_fast, whisper
 
@@ -33,15 +34,14 @@ PER_PAGE = 10
 AVATAR_TTL = 24 * 3600
 AVATAR_WAIT = 2.0  # au-delà, on dessine l'initiale plutôt que d'attendre la photo
 
-# Messages écrits -> titre
-TITLES = {
-    1: "Touriste", 10: "Curieux", 50: "Habitué", 150: "Bavard", 400: "Pilier", 1000: "Légende", 2500: "Feur Suprême",
-}
-# Onglets de /top : classement en base, bouton, titre de l'image, unité, « joueurs »
+# Onglets de /top : classement en base -> bouton, titre de l'image, unité, « joueurs »
 TABS = {
-    "messages": ("💬 Semaine", "TOP BAVARDS", "", "bavards en 7 jours"),
-    "flocko": ("🎯 Flocko", "TOP FLOCKO", " %", "joueurs"),
-    "feur": ("🤡 Quoi", "TOP VICTIMES", "", "victimes du feur"),
+    "semaine": ("Semaine", "TOP DE LA SEMAINE", " pts", "personnes en 7 jours"),
+    "chasseurs": ("Chasseurs", "TOP CHASSEURS", "", "chasseurs de feur"),
+    "victimes": ("Victimes", "TOP VICTIMES", "", "victimes du feur"),
+    "flocko": ("Flocko", "TOP FLOCKO", " %", "joueurs"),
+    "collection": ("Collection", "TOP COLLECTION", "/40", "collectionneurs"),
+    "regne": ("Couronne", "TOP COURONNE", " min", "têtes couronnées"),
 }
 
 _tagged: dict[int, str] = {}  # titre déjà vérifié pour chacun depuis le démarrage
@@ -66,32 +66,24 @@ async def cmd_flocko(message: Message, db: Database) -> None:
 # --- Titres ---
 
 
-def title_of(messages: int) -> tuple[str, int | None]:
-    """(titre, nombre de messages du titre suivant ou None)."""
-    title, following = "Fantôme", None
-    for threshold, name in TITLES.items():
-        if messages < threshold:
-            following = threshold
-            break
-        title = name
-    return title, following
-
-
 async def update_title(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     """Affiche le titre à côté du nom. Une étiquette mise à la main n'est jamais remplacée."""
-    user, messages = message.from_user, db.messages_of(message.from_user.id) or 0
-    title, _ = title_of(messages)
+    user, points = message.from_user, db.points_of(message.from_user.id) or 0
+    earned, _ = title_of(points)
+    crowned = (await db.get_setting("couronne") or {}).get("id") == user.id
+    title = CROWNED if crowned else earned
     known = _tagged.get(user.id)
     if known == title:
         return
     _tagged[user.id] = title  # avant toute attente : deux messages collés n'annoncent pas deux fois le même titre
-    if message.sender_tag != title and (message.sender_tag or "") in ("", *TITLES.values()):
+    if message.sender_tag != title and (message.sender_tag or "") in ("", CROWNED, *TITLES.values()):
         try:
             await bot.set_chat_member_tag(cfg.chat_id, user.id, title)
         except TelegramAPIError as exc:
             log.debug("Titre de %s non affiché : %s", user.id, exc)  # admins : Telegram le réserve à leur titre
-    if messages > 1 and (known or messages in TITLES):
-        await message.reply(f"🎖 {Target.from_user(user).mention} devient <b>{title}</b> · {messages} messages")
+    # Le titre annoncé se garde en base : ni une couronne perdue ni un redémarrage ne le font annoncer deux fois
+    if points > 1 and not crowned and await db.reach_title(user.id, earned):
+        await message.reply(f"🎖 {Target.from_user(user).mention} devient <b>{earned}</b>")
 
 
 # --- Images ---
@@ -155,18 +147,18 @@ async def cmd_profil(message: Message, command: CommandObject, bot: Bot, db: Dat
     if await too_fast(message, f"profil:{message.from_user.id}", 5):
         return
     row = await db.get_user(target.id)
-    messages = row["message_count"] if row else 0
-    title, following = title_of(messages)
+    messages, points = (row["message_count"], row["points"]) if row else (0, 0)
+    title, following = title_of(points)
     places = {tab: await db.board_place(tab, target.id) for tab in TABS}
-    signature = ("profil", target.id, target.name, messages, *places.values())
+    signature = ("profil", target.id, target.name, messages, points, *places.values())
     image = _sent.get(signature)
     if image is None:
         from ..images import Stat, render_profile  # Pillow n'est chargé qu'à la première image
 
-        floor = max((step for step in TITLES if step <= messages), default=0)
-        progress = (messages - floor) / (following - floor) if following else 1
-        caption = f"{TITLES[following]} dans {_number(following - messages)} messages" if following else "Plus rien au-dessus."
-        flocko, feur, week = places["flocko"], places["feur"], places["messages"]
+        floor = max((step for step in TITLES if step <= points), default=0)
+        progress = (points - floor) / (following - floor) if following else 1
+        caption = f"{TITLES[following]} dans {_number(following - points)} points" if following else "Plus rien au-dessus."
+        flocko, feur, week = places["flocko"], places["victimes"], places["semaine"]
         stats = [
             Stat(_number(messages), "messages", week and week[1]),
             Stat(f"{flocko[0]} %" if flocko else "—", "flocko", flocko and flocko[1]),
@@ -227,7 +219,7 @@ async def cmd_top(message: Message, command: CommandObject, bot: Bot, db: Databa
     if await too_fast(message, f"top:{message.chat.id}", 5):
         return
     name = command.command.lower()
-    board = await _board("flocko" if "flocko" in name else "feur" if "feur" in name else "messages", 1, bot, db)
+    board = await _board("flocko" if "flocko" in name else "victimes" if "feur" in name else "semaine", 1, bot, db)
     if board is None:
         await whisper(message, "🏆 Personne au classement pour l'instant.")
         return

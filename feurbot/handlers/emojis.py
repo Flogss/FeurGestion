@@ -5,8 +5,6 @@ recherche de musique, et le « : » aurait ouvert les suggestions d'emojis de Te
 Elle propose des stickers, que tout le monde peut envoyer ; les emojis des packs, eux, demandent Telegram Premium.
 """
 
-import random
-
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject
@@ -152,26 +150,3 @@ async def on_sent(result: ChosenInlineResult, db: Database) -> None:
     name = result.result_id.removeprefix("st:")
     if name in CREATIONS:
         await db.add_sticker_use(result.from_user.id, name)
-
-
-# --- La réponse à « quoi » ---
-
-ANSWERS = ("feur", "coiffe", "cheh", "bonk", "rire", "star", "danse")  # ceux qui savent répondre à un « quoi »
-
-
-async def answer_quoi(message: Message, text: str) -> None:
-    """Le plus souvent une ligne, parfois un sticker, rarement un rare, presque jamais le Mega FEUR."""
-    luck = random.random()
-    if luck < 0.01:
-        await message.reply(mega(), reply_markup=_luck_button("Légendaire · 1 chance sur 100", "mega"))
-    elif luck < 0.05:
-        name = random.choice([name for name in FAMILIES["rares"]["noms"] if CREATIONS[name]["emoji"]])
-        await message.reply_sticker(CREATIONS[name]["sticker"], reply_markup=_luck_button("Rare · 1 chance sur 25", "rares"))
-    elif luck < 0.45:
-        await message.reply_sticker(CREATIONS[random.choice(ANSWERS)]["sticker"])
-    else:
-        await message.reply(text)
-
-
-def _luck_button(text: str, query: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[_button(text, "legende", switch_inline_query_current_chat=f".{query}")]])

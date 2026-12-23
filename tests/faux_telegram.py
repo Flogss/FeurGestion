@@ -4,6 +4,7 @@ import time
 from html.parser import HTMLParser
 
 from aiogram.client.session.base import BaseSession
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
     ChatFullInfo,
     ChatMemberAdministrator,
@@ -17,32 +18,56 @@ from aiogram.types import (
     UserProfilePhotos,
 )
 
+from feurbot.handlers import erreurs
+
 CHAT = -1001234567890
 BOT_ID = 2222222222
 KINDS = {"member": ChatMemberMember, "administrator": ChatMemberAdministrator, "restricted": ChatMemberRestricted,
          "kicked": ChatMemberBanned, "left": ChatMemberLeft}
 TAGS = {"b", "i", "u", "s", "a", "code", "pre", "tg-emoji", "blockquote"}
+# Les seules réactions qu'un bot peut mettre (documentation de ReactionTypeEmoji)
+REACTIONS = set(
+    "❤ 👍 👎 🔥 🥰 👏 😁 🤔 🤯 😱 🤬 😢 🎉 🤩 🤮 💩 🙏 👌 🕊 🤡 🥱 🥴 😍 🐳 ❤‍🔥 🌚 🌭 💯 🤣 ⚡ 🍌 🏆 💔 🤨 😐 🍓 🍾 💋 🖕 😈 😴 😭 🤓 👻 👨‍💻 👀 🎃 🙈 😇 😨 🤝 ✍ 🤗 "
+    "🫡 🎅 🎄 ☃ 💅 🤪 🗿 🆒 💘 🙉 🦄 😘 💊 🙊 😎 👾 🤷‍♂ 🤷 🤷‍♀ 😡".split()
+)
 
 
 class _StrictHTML(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.stack = []
+        self.stack, self.length, self.entities = [], 0, 0
 
     def handle_starttag(self, tag, attrs):
         assert tag in TAGS, f"balise interdite <{tag}>"
         self.stack.append(tag)
+        self.entities += 1
+
+    def handle_data(self, data):
+        self.length += len(data.encode("utf-16-le")) // 2  # Telegram compte en unités UTF-16
 
     def handle_endtag(self, tag):
         assert self.stack and self.stack.pop() == tag, f"balise mal fermée </{tag}>"
 
 
-def check_html(text):
-    """Telegram accepterait-il ce HTML (balises connues et bien fermées) ?"""
+def check_html(text, limit=4096):
+    """Telegram accepterait-il ce HTML (balises connues et bien fermées, taille, 100 mises en forme au plus) ?"""
     parser = _StrictHTML()
     parser.feed(text)
     parser.close()
     assert not parser.stack, f"balises non fermées : {parser.stack} dans {text!r}"
+    assert parser.length <= limit, f"texte trop long ({parser.length} > {limit}) : {text[:80]!r}"
+    assert parser.entities <= 100, f"{parser.entities} mises en forme : Telegram en ignore au-delà de 100"
+
+
+def check_buttons(markup):
+    """Les limites de Telegram sur les boutons : 64 octets de données, un texte, 8 par rangée, 100 en tout."""
+    rows = getattr(markup, "inline_keyboard", None) or []
+    assert sum(map(len, rows)) <= 100, "plus de 100 boutons"
+    for row in rows:
+        assert 1 <= len(row) <= 8, f"{len(row)} boutons sur une rangée"
+        for button in row:
+            assert button.text.strip(), f"bouton sans texte : {button}"
+            assert len((button.callback_data or "x").encode()) <= 64, f"données trop longues : {button.callback_data}"
 
 
 class FakeSession(BaseSession):
@@ -52,6 +77,7 @@ class FakeSession(BaseSession):
         self.status, self.users, self.last_id = {}, {}, 100_000
         self.linked = None
         self.fail = None  # fonction (méthode) -> exception à lever, pour simuler les pannes
+        self.own_reactions = False  # le groupe permet-il les réactions avec nos emojis ?
 
     async def close(self):
         pass
@@ -99,7 +125,19 @@ class FakeSession(BaseSession):
 
     def _respond(self, method):
         name = type(method).__name__
-        check_html(getattr(method, "text", None) or getattr(method, "caption", None) or "") if name != "AnswerCallbackQuery" else None
+        if name == "AnswerCallbackQuery":
+            assert len(method.text or "") <= 200, f"bulle trop longue : {method.text}"
+        else:
+            check_html(getattr(method, "text", None) or "")
+            check_html(getattr(method, "caption", None) or "", 1024)
+        check_buttons(getattr(method, "reply_markup", None))
+        if name == "SetMessageReaction" and method.reaction:
+            if method.reaction[0].type == "custom_emoji" and not self.own_reactions:
+                raise TelegramBadRequest(method=method, message="Bad Request: REACTION_INVALID")
+            assert method.reaction[0].type == "custom_emoji" or method.reaction[0].emoji in REACTIONS, f"réaction refusée : {method.reaction[0]}"
+        if name == "SendPoll":
+            assert 1 <= len(method.question) <= 300 and 2 <= len(method.options) <= 12
+            assert all(1 <= len(option.text) <= 100 for option in method.options), method.options
         if name == "GetMe":
             return User(id=BOT_ID, is_bot=True, first_name="FeurBot", username="feurzizibot")
         if name == "GetChatMember":
@@ -122,9 +160,9 @@ class FakeSession(BaseSession):
         if name == "SendPhoto" or (name == "EditMessageMedia" and not method.inline_message_id):
             photo = [{"file_id": f"PHOTO_{self.last_id}", "file_unique_id": "b", "width": 900, "height": 1400}]
             return self._message(method, getattr(method, "message_id", None), photo=photo)
-        if name == "EditMessageText":
-            return self._message(method, method.message_id, text=method.text)
-        if name == "EditEphemeralMessageText":
+        if name in ("EditMessageText", "EditMessageReplyMarkup"):
+            return self._message(method, method.message_id, text=getattr(method, "text", None) or "ok")
+        if name in ("EditEphemeralMessageText", "EditEphemeralMessageReplyMarkup"):
             self._show({"message_id": 0, "ephemeral_message_id": method.ephemeral_message_id, "date": int(time.time()),
                         "chat": {"id": method.chat_id, "type": "supergroup"}}, method)
             return True
@@ -151,6 +189,7 @@ class World:
 
     def __init__(self, dp, bot, db, session):
         self.dp, self.bot, self.db, self.session = dp, bot, db, session
+        self.may_break = False  # un test qui casse le bot exprès le dit ici
         self._ids = iter(range(1, 1_000_000))
         self._people = iter(range(5_000_000, 6_000_000))
 
@@ -163,14 +202,16 @@ class World:
         self.session.status[user["id"]] = status
         if messages is not None:
             await self.db.track_user(User(**user), active=False)
-            await self.db.conn.execute("UPDATE users SET message_count = ? WHERE user_id = ?", (messages, user["id"]))
-            self.db._messages[user["id"]] = messages
+            await self.db.conn.execute("UPDATE users SET message_count = ?, points = ? WHERE user_id = ?", (messages, messages, user["id"]))
+            self.db._messages[user["id"]] = self.db._points[user["id"]] = messages
         return user
 
     # --- Ce qu'ils font ---
 
     async def feed(self, **update):
         await self.dp.feed_update(self.bot, Update(update_id=next(self._ids), **update))
+        if erreurs.recent and not self.may_break:
+            raise AssertionError(f"panne pendant ce geste : {erreurs.recent[-1][1]}")
 
     def message(self, user, text=None, chat=CHAT, reply_to=None, **extra):
         data = {"message_id": next(self._ids), "date": int(time.time()), "from": user,
@@ -248,4 +289,4 @@ class World:
         return {button.text: button.style for row in (markup.inline_keyboard if markup else []) for button in row}
 
     def reactions(self):
-        return [c.reaction[0].emoji for c in self.of("SetMessageReaction") if c.reaction]
+        return [c.reaction[0].emoji for c in self.of("SetMessageReaction") if c.reaction and c.reaction[0].type == "emoji"]

@@ -33,6 +33,11 @@ def emoji(name: str) -> str:
 FEUR = "".join(tag(emoji_id, "🔥") for emoji_id in UNIVERS["lettres"])  # le mot en quatre lettres vivantes
 
 
+def duo(quoi: str, feur: str) -> str:
+    """QUOI demande, FEUR répond : la signature du bot."""
+    return f"{emoji('quoi')} {quoi}\n{emoji('feur')} {feur}"
+
+
 def mega(version: str = "mega") -> str:
     """Le mot en géant : 8 × 6 emojis collés (« mega » animé, « megafixe » immobile)."""
     return "\n".join("".join(tag(emoji_id, "🟥") for emoji_id in row) for row in UNIVERS[version])

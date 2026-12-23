@@ -7,17 +7,22 @@ from typing import Any
 from aiogram import BaseMiddleware, Bot
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.exceptions import TelegramRetryAfter, TelegramServerError
+from aiogram.filters import Command
 from aiogram.methods import GetUpdates
 from aiogram.types import CallbackQuery, Message
 
+from .commands import ADMIN, PUBLIC, STAFF
 from .config import Config
 from .db import Database, full_name
 from .handlers import antiflood, videur
 from .handlers.reglages import is_on
+from .moteur import pulse
 from .targets import Target
 from .utils import is_command
 
 log = logging.getLogger(__name__)
+
+MENU = {name for group in (PUBLIC, STAFF, ADMIN) for name, _ in group}
 
 
 class RetryMiddleware(BaseRequestMiddleware):
@@ -52,6 +57,33 @@ class GenuineButtons(BaseMiddleware):
                 await event.answer()  # aussi un double clic : le message a déjà changé
                 return None
         return await handler(event, data)
+
+
+class Usage(BaseMiddleware):
+    """Compte ce qui sert, sans dire à qui : les choix de demain se feront sur des nombres (/reglages, page Données)."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def __call__(self, handler: Callable, event: Message | CallbackQuery, data: dict[str, Any]) -> Any:
+        try:
+            name = self._name(event, data)
+            if name:
+                await self.db.count_use(name)
+        except Exception:
+            log.exception("Usage non compté")
+        return await handler(event, data)
+
+    @staticmethod
+    def _name(event: Message | CallbackQuery, data: dict[str, Any]) -> str | None:
+        if isinstance(event, CallbackQuery):
+            return f"bouton:{(event.data or '').split(':')[0]}"
+        called, chosen = data.get("command"), data["handler"]
+        if called is None or chosen.callback.__name__ == "not_staff":
+            return None
+        names = next((rule.callback.commands for rule in chosen.filters or [] if isinstance(rule.callback, Command)), [called.command])
+        typed = called.command.lower()
+        return f"/{typed if typed in MENU else names[0]}"  # « /sticker » et « /boutique » : la même commande sous deux noms
 
 
 Handler = Callable[[Message, dict[str, Any]], Awaitable[Any]]
@@ -124,9 +156,13 @@ class GroupMiddleware(BaseMiddleware):
         if message.sender_chat or message.new_chat_members or message.left_chat_member or is_command(message):
             return
         await self.db.track_user(user, active=True)
-        line = _journal_line(message)
-        if line and not user.is_bot:
-            await self.db.add_chat_line(user.id, user.first_name, line)
+        if user.is_bot:
+            return
+        pulse.hear(user.id)
+        line, reply = _journal_line(message), message.reply_to_message
+        if line:
+            to = reply.from_user.id if reply and reply.from_user else None
+            await self.db.add_chat_line(user.id, user.first_name, line, message.message_id, to)
 
     async def _announce(self, message: Message, change: tuple[str | None, str], bot: Bot) -> None:
         user = message.from_user

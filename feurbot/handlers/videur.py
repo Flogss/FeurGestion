@@ -61,9 +61,9 @@ def _foreign(message: Message, bot: Bot) -> str | None:
     return "les liens" if LINK_RE.search(message.text or message.caption or "") else None
 
 
-async def _judge(text: str) -> str | None:
+async def _judge(text: str, db: Database) -> str | None:
     """Catégorie repérée par l'IA, ou None : message normal, doute, panne ou quota du jour fini."""
-    if not ai.enabled() or not ai.spend("videur", AI_PER_DAY):
+    if not ai.enabled() or await db.count_use("ia:videur") > AI_PER_DAY:
         return None
     messages = [{"role": "system", "content": POLICY}, {"role": "user", "content": text[:1500]}]
     try:
@@ -102,7 +102,7 @@ async def check(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
 
     if await db.last_action(user.id, "unmute"):
         return False  # l'équipe l'a déjà libéré une fois : on lui fait confiance
-    category = await _judge(text)
+    category = await _judge(text, db)
     if category is None:
         return False
     await drop(message)

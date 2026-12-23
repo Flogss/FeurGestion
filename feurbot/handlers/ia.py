@@ -16,7 +16,7 @@ from ..jokes import insult
 from ..univers import EMOJIS, FEUR
 from ..targets import Target, reply_error, resolve_target
 from ..utils import PREFIXES, too_fast, whisper
-from .reglages import is_on
+from .reglages import is_on, value
 from .resume import transcript
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ MISSED_CHARS = 9000  # au-delà, seulement le plus récent : Groq limite à 8 00
 CALLED = re.compile(r"(?<![\w@])feur ?bot(?!\w)", re.I)
 ASLEEP = "🤖 L'IA fait la sieste, réessaie dans un instant."
 ENOUGH = "🤖 Tu m'as assez fait parler aujourd'hui. À demain."
+DRAINED = "🤖 Le groupe m'a vidé. Je recharge jusqu'à demain."
 CLASH = (
     "Tu écris LA vanne du groupe Telegram « feurchat », entre potes qui adorent se chambrer. On te donne le prénom de "
     "la cible et ses derniers messages. Une seule phrase, 25 mots maximum, drôle et inattendue, qui se moque de ce "
@@ -54,7 +55,9 @@ async def _refusal(message: Message, db: Database) -> str | None:
     """Pourquoi l'IA ne répondra pas à cette personne, ou None. Une réponse positive est décomptée de son quota."""
     if not ai.enabled() or not await is_on(db, "ia"):
         return "🤖 IA coupée."
-    return None if ai.allowed(message.from_user.id) else ENOUGH
+    if await db.bump(message.from_user.id, "ia") > await value(db, "ia_quota"):
+        return ENOUGH
+    return DRAINED if await db.count_use("ia") > ai.PER_DAY else None
 
 
 async def _answer(message: Message, history: list[dict], bot: Bot, db: Database) -> None:

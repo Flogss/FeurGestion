@@ -43,7 +43,8 @@ async def send_backup(bot: Bot, db: Database, cfg: Config, chat_id: int, silent:
 async def backup_loop(bot: Bot, db: Database, cfg: Config) -> None:
     """Une sauvegarde silencieuse chaque nuit dans la conversation privée de l'admin."""
     await every_day(
-        BACKUP_HOUR, cfg, lambda: send_backup(bot, db, cfg, cfg.log_chat_id or min(cfg.admin_ids), silent=True)
+        "Sauvegarde", BACKUP_HOUR, bot, db, cfg,
+        lambda: send_backup(bot, db, cfg, cfg.log_chat_id or min(cfg.admin_ids), silent=True),
     )
 
 

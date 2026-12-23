@@ -1,7 +1,7 @@
 """IA de FeurBot via l'API Groq (compatible OpenAI). La clé vient de la variable GROQ_API_KEY.
 
-Le compte gratuit donne 100 demandes par jour et par modèle : `spend` empêche une personne ou une soirée bavarde de
-les vider avant le résumé de 23 h.
+Le compte gratuit donne un nombre limité de demandes par jour et par modèle : les quotas (handlers/ia.py) empêchent une
+personne ou une soirée bavarde de les vider avant le résumé de 23 h.
 """
 
 import asyncio
@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import ssl
-import time
 from html import escape
 
 import aiohttp
@@ -23,7 +22,7 @@ log = logging.getLogger(__name__)
 API = "https://api.groq.com/openai/v1/chat/completions"
 CHAT_MODELS = (os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), "openai/gpt-oss-20b")  # le 2e sert de secours
 JUDGE_MODELS = ("qwen/qwen3.8-27b",)  # le videur a son propre quota : bavarder avec l'IA ne le désarme pas
-PER_PERSON, PER_DAY = 15, 85  # demandes par jour (/ia, /clash, /quoi)
+PER_DAY = 85  # demandes par jour pour tout le groupe (/ia, /clash, /quoi)
 
 SYSTEM = (
     "Tu es FeurBot, le bot du groupe Telegram « feurchat ». Tu parles français, avec humour et second degré, "
@@ -40,7 +39,6 @@ SYSTEM = (
 
 _session: aiohttp.ClientSession | None = None
 _slots = asyncio.Semaphore(3)
-_spent: dict = {}
 
 
 class AIError(Exception):
@@ -49,24 +47,6 @@ class AIError(Exception):
 
 def enabled() -> bool:
     return bool(os.getenv("GROQ_API_KEY"))
-
-
-def spend(key: str, limit: int) -> bool:
-    """Compte une demande de `key` pour aujourd'hui ; False si sa limite est atteinte."""
-    # shortcut: compteur en mémoire, remis à zéro au redémarrage ; à mettre en base si on redéploie plusieurs fois par jour
-    today = time.strftime("%Y-%m-%d")
-    if _spent.get("day") != today:
-        _spent.clear()
-        _spent["day"] = today
-    if _spent.get(key, 0) >= limit:
-        return False
-    _spent[key] = _spent.get(key, 0) + 1
-    return True
-
-
-def allowed(user_id: int) -> bool:
-    """Cette personne peut-elle encore solliciter l'IA aujourd'hui ?"""
-    return spend(f"user:{user_id}", PER_PERSON) and spend("chat", PER_DAY)
 
 
 def to_html(text: str, limit: int = 3500) -> str:

@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS users (
     is_bot        INTEGER NOT NULL DEFAULT 0,
     first_seen    INTEGER NOT NULL,
     last_seen     INTEGER,
-    message_count INTEGER NOT NULL DEFAULT 0
+    message_count INTEGER NOT NULL DEFAULT 0,
+    points        INTEGER NOT NULL DEFAULT 0,
+    title         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE);
 
@@ -41,7 +43,8 @@ CREATE TABLE IF NOT EXISTS actions (
     admin_id   INTEGER,
     reason     TEXT,
     duration   INTEGER,
-    until      INTEGER
+    until      INTEGER,
+    proof      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_actions_user ON actions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_actions_time ON actions(created_at);
@@ -108,7 +111,10 @@ CREATE TABLE IF NOT EXISTS chat_log (
     user_id INTEGER NOT NULL,
     name    TEXT NOT NULL,
     text    TEXT NOT NULL,
-    at      INTEGER NOT NULL
+    at      INTEGER NOT NULL,
+    message_id INTEGER,
+    reply_to   INTEGER,
+    reactions  INTEGER NOT NULL DEFAULT 0
 );
 
 -- Modérateurs nommés avec .mod : ils peuvent sanctionner, pas configurer le bot
@@ -126,7 +132,81 @@ CREATE TABLE IF NOT EXISTS sticker_use (
     last_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, name)
 );
+
+-- Tout ce qui se compte par personne et par jour : feur placés, points, duels gagnés, réactions reçues… (jamais de texte)
+CREATE TABLE IF NOT EXISTS compteurs (
+    user_id INTEGER NOT NULL,
+    name    TEXT NOT NULL,
+    day     TEXT NOT NULL,
+    count   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, name, day)
+);
+CREATE INDEX IF NOT EXISTS idx_compteurs_name ON compteurs(name, day);
+
+-- Usage du bot, sans dire par qui : combien de fois chaque commande sert dans une journée
+CREATE TABLE IF NOT EXISTS usage (
+    day   TEXT NOT NULL,
+    name  TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, name)
+);
+
+-- Personnages attrapés par chacun
+CREATE TABLE IF NOT EXISTS collection (
+    user_id  INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    count    INTEGER NOT NULL DEFAULT 0,
+    first_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, name)
+);
+
+-- Succès débloqués
+CREATE TABLE IF NOT EXISTS succes (
+    user_id INTEGER NOT NULL,
+    name    TEXT NOT NULL,
+    at      INTEGER NOT NULL,
+    PRIMARY KEY (user_id, name)
+);
+
+-- Tirages de /flocko depuis la V3 (moyenne, valeurs rares)
+CREATE TABLE IF NOT EXISTS tirages (
+    user_id INTEGER NOT NULL,
+    value   INTEGER NOT NULL,
+    at      INTEGER NOT NULL
+);
+
+-- Le code du jour : les essais de chacun
+CREATE TABLE IF NOT EXISTS codes (
+    user_id INTEGER NOT NULL,
+    day     TEXT NOT NULL,
+    tries   TEXT NOT NULL,
+    solved  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+);
+
+-- Mémoire du groupe : messages qui ont fait réagir et blagues récurrentes, effacés après la durée réglée
+CREATE TABLE IF NOT EXISTS souvenirs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL,
+    message_id INTEGER UNIQUE,
+    user_id    INTEGER,
+    name       TEXT,
+    text       TEXT NOT NULL,
+    score      INTEGER NOT NULL DEFAULT 0,
+    at         INTEGER NOT NULL
+);
 """
+
+# Colonnes arrivées après la création des tables : une base plus ancienne, ou une vieille sauvegarde restaurée, les reçoit au démarrage
+NEW_COLUMNS = (
+    ("users", "points", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "title", "TEXT"),
+    ("actions", "proof", "TEXT"),
+    ("chat_log", "message_id", "INTEGER"),
+    ("chat_log", "reply_to", "INTEGER"),
+    ("chat_log", "reactions", "INTEGER NOT NULL DEFAULT 0"),
+)
+WRITING_CAP = 20  # points par jour en écrivant : au-delà, parler plus ne rapporte plus rien
 
 SANCTIONS = ("ban", "unban", "mute", "unmute", "kick")
 
@@ -144,7 +224,8 @@ class Database:
         self._settings: dict[str, str | None] = {}
         self._seen: dict[int, tuple[str | None, str | None, str | None]] = {}
         self._mods: set[int] = set()
-        self._messages: dict[int, int] = {}  # messages écrits par personne (titres, videur)
+        self._messages: dict[int, int] = {}  # messages écrits par personne (videur)
+        self._points: dict[int, int] = {}  # points par personne (titres)
 
     def today(self, offset_days: int = 0) -> str:
         """Date du jour (fuseau du groupe) au format AAAA-MM-JJ."""
@@ -160,9 +241,23 @@ class Database:
         await self.conn.execute("PRAGMA synchronous=NORMAL")  # sûr en WAL, et bien plus rapide
         await self.conn.execute("PRAGMA temp_store=MEMORY")
         await self.conn.executescript(SCHEMA)
+        await self._upgrade()
         await self.conn.commit()
         async with self.conn.execute("SELECT user_id FROM mods") as cur:
             self._mods = {row["user_id"] for row in await cur.fetchall()}
+
+    async def _upgrade(self) -> None:
+        for table, column, kind in NEW_COLUMNS:
+            async with self.conn.execute(f"PRAGMA table_info({table})") as cur:
+                if any(row["name"] == column for row in await cur.fetchall()):
+                    continue
+            await self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            if column == "points":  # les anciens messages comptent tous : personne ne perd son titre
+                await self.conn.execute("UPDATE users SET points = message_count")
+                await self.conn.execute(
+                    "INSERT OR IGNORE INTO compteurs(user_id, name, day, count) SELECT user_id, 'points', day, MIN(count, ?) FROM activity",
+                    (WRITING_CAP,),
+                )
 
     async def close(self) -> None:
         if self.conn:
@@ -199,6 +294,7 @@ class Database:
         self._settings.clear()
         self._seen.clear()
         self._messages.clear()
+        self._points.clear()
         await self.connect()
 
     # --- Utilisateurs ---
@@ -227,6 +323,7 @@ class Database:
 
         existing = await self.get_user(user.id)
         self._messages[user.id] = (existing["message_count"] if existing else 0) + (1 if active else 0)
+        self._points[user.id] = existing["points"] if existing else 0
         change = None
         if existing is not None:
             old_name = full_name(existing["first_name"], existing["last_name"])
@@ -276,13 +373,93 @@ class Database:
         return change
 
     async def _count_activity(self, user_id: int) -> None:
-        await self.conn.execute(
+        async with self.conn.execute(
             """
             INSERT INTO activity(user_id, day, count) VALUES (?, ?, 1)
-            ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1
+            ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1 RETURNING count
             """,
             (user_id, self.today()),
-        )
+        ) as cur:
+            written = (await cur.fetchone())["count"]
+        if written <= WRITING_CAP:
+            await self.add_points(user_id, 1)
+
+    async def add_points(self, user_id: int, points: int) -> None:
+        """Les points font les titres et le classement de la semaine."""
+        await self.conn.execute("UPDATE users SET points = points + ? WHERE user_id = ?", (points, user_id))
+        await self.bump(user_id, "points", points)
+        if user_id in self._points:
+            self._points[user_id] += points
+
+    def points_of(self, user_id: int) -> int | None:
+        """Points gagnés depuis toujours ; None si la personne n'a pas encore été vue depuis le démarrage."""
+        return self._points.get(user_id)
+
+    async def reach_title(self, user_id: int, title: str) -> bool:
+        """Retient le titre de cette personne. True s'il vient de changer ; la toute première fois, on ne fait que le noter."""
+        async with self.conn.execute("SELECT title FROM users WHERE user_id = ?", (user_id,)) as cur:
+            row = await cur.fetchone()
+        before = row["title"] if row else None
+        if before != title:
+            await self.conn.execute("UPDATE users SET title = ? WHERE user_id = ?", (title, user_id))
+            await self.conn.commit()
+        return before not in (None, title)
+
+    # --- Compteurs ---
+
+    async def bump(self, user_id: int, name: str, by: int = 1) -> int:
+        """Ajoute `by` au compteur `name` de cette personne et retourne son total du jour."""
+        async with self.conn.execute(
+            """
+            INSERT INTO compteurs(user_id, name, day, count) VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, name, day) DO UPDATE SET count = count + excluded.count RETURNING count
+            """,
+            (user_id, name, self.today(), by),
+        ) as cur:
+            today = (await cur.fetchone())["count"]
+        await self.conn.commit()
+        return today
+
+    async def bumped(self, user_id: int, name: str, days: int = 1) -> int:
+        """Total de ce compteur sur les `days` derniers jours, aujourd'hui compris."""
+        async with self.conn.execute(
+            "SELECT TOTAL(count) AS n FROM compteurs WHERE user_id = ? AND name = ? AND day >= ?", (user_id, name, self.today(1 - days))
+        ) as cur:
+            return int((await cur.fetchone())["n"])
+
+    async def leaders(self, name: str, days: int, limit: int = 1) -> list[aiosqlite.Row]:
+        """Les premiers (user_id, value) d'un compteur sur les `days` derniers jours, avec leur nom."""
+        async with self.conn.execute(
+            """
+            SELECT c.user_id, SUM(c.count) AS value, u.first_name, u.last_name, u.username
+            FROM compteurs c LEFT JOIN users u ON u.user_id = c.user_id
+            WHERE c.name = ? AND c.day >= ? GROUP BY c.user_id HAVING value > 0 ORDER BY value DESC, MIN(c.rowid) LIMIT ?
+            """,
+            (name, self.today(1 - days), limit),
+        ) as cur:
+            return list(await cur.fetchall())
+
+    async def count_use(self, name: str) -> int:
+        """Note qu'une commande ou un bouton a servi, sans dire à qui. Retourne le total du jour."""
+        async with self.conn.execute(
+            """
+            INSERT INTO usage(day, name, count) VALUES (?, ?, 1)
+            ON CONFLICT(day, name) DO UPDATE SET count = count + 1 RETURNING count
+            """,
+            (self.today(), name),
+        ) as cur:
+            today = (await cur.fetchone())["count"]
+        await self.conn.commit()
+        return today
+
+    async def uses(self, days: int) -> dict[str, int]:
+        """Combien de fois chaque chose a servi sur les `days` derniers jours, la plus utilisée d'abord."""
+        async with self.conn.execute(
+            "SELECT name, SUM(count) AS n FROM usage WHERE day >= ? GROUP BY name ORDER BY n DESC, name", (self.today(1 - days),)
+        ) as cur:
+            return {row["name"]: row["n"] for row in await cur.fetchall()}
+
+    # --- Personnes ---
 
     async def get_user(self, user_id: int) -> aiosqlite.Row | None:
         async with self.conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)) as cur:
@@ -324,13 +501,14 @@ class Database:
         reason: str | None = None,
         duration: int | None = None,
         until: int | None = None,
+        proof: str | None = None,
     ) -> int:
         cur = await self.conn.execute(
             """
-            INSERT INTO actions(created_at, action, user_id, admin_id, reason, duration, until)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO actions(created_at, action, user_id, admin_id, reason, duration, until, proof)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (int(time.time()), action, user_id, admin_id, reason, duration, until),
+            (int(time.time()), action, user_id, admin_id, reason, duration, until, proof),
         )
         await self.conn.commit()
         return cur.lastrowid
@@ -338,6 +516,11 @@ class Database:
     async def set_duration(self, action_id: int, duration: int | None, until: int | None) -> None:
         """Mute ajusté après coup avec les boutons 1 h / 24 h / 7 j."""
         await self.conn.execute("UPDATE actions SET duration = ?, until = ? WHERE id = ?", (duration, until, action_id))
+        await self.conn.commit()
+
+    async def set_reason(self, action_id: int, reason: str) -> None:
+        """Raison donnée après coup, d'un toucher."""
+        await self.conn.execute("UPDATE actions SET reason = ? WHERE id = ?", (reason, action_id))
         await self.conn.commit()
 
     async def get_action(self, action_id: int) -> aiosqlite.Row | None:
@@ -526,6 +709,96 @@ class Database:
         ) as cur:
             return [row["name"] for row in await cur.fetchall()]
 
+    # --- Collection ---
+
+    async def catch(self, user_id: int, name: str) -> bool:
+        """Donne un personnage. True si cette personne ne l'avait pas."""
+        async with self.conn.execute(
+            """
+            INSERT INTO collection(user_id, name, count, first_at) VALUES (?, ?, 1, ?)
+            ON CONFLICT(user_id, name) DO UPDATE SET count = count + 1 RETURNING count
+            """,
+            (user_id, name, int(time.time())),
+        ) as cur:
+            new = (await cur.fetchone())["count"] == 1
+        await self.conn.commit()
+        return new
+
+    async def give(self, giver: int, receiver: int, name: str) -> bool:
+        """Donne un double. False s'il n'en reste qu'un, ou aucun."""
+        cur = await self.conn.execute(
+            "UPDATE collection SET count = count - 1 WHERE user_id = ? AND name = ? AND count > 1", (giver, name)
+        )
+        if cur.rowcount:
+            await self.catch(receiver, name)
+        return cur.rowcount > 0
+
+    async def owned(self, user_id: int) -> dict[str, int]:
+        async with self.conn.execute("SELECT name, count FROM collection WHERE user_id = ?", (user_id,)) as cur:
+            return {row["name"]: row["count"] for row in await cur.fetchall()}
+
+    async def found(self) -> set[str]:
+        """Les personnages que le groupe a déjà trouvés, tous ensemble."""
+        async with self.conn.execute("SELECT DISTINCT name FROM collection") as cur:
+            return {row["name"] for row in await cur.fetchall()}
+
+    # --- Succès ---
+
+    async def record(self, user_id: int) -> dict[str, int]:
+        """Tout ce que cette personne a fait, en nombres : la matière des succès et du profil."""
+        async with self.conn.execute("SELECT name, SUM(count) AS n FROM compteurs WHERE user_id = ? GROUP BY name", (user_id,)) as cur:
+            stats = {row["name"]: row["n"] for row in await cur.fetchall()}
+        async with self.conn.execute(
+            """
+            SELECT (SELECT count FROM feur_stats WHERE user_id = :id) AS quoi,
+                   (SELECT COUNT(*) FROM activity WHERE user_id = :id) AS jours,
+                   (SELECT COUNT(*) FROM collection WHERE user_id = :id AND name != 'mega') AS persos,
+                   (SELECT COUNT(*) FROM codes WHERE user_id = :id AND solved > 0) AS codes,
+                   (SELECT best FROM flocko WHERE user_id = :id) AS flocko
+            """,
+            {"id": user_id},
+        ) as cur:
+            row = await cur.fetchone()
+        return stats | {key: row[key] or 0 for key in row.keys()}
+
+    async def badges(self, user_id: int) -> list[str]:
+        async with self.conn.execute("SELECT name FROM succes WHERE user_id = ? ORDER BY at, rowid", (user_id,)) as cur:
+            return [row["name"] for row in await cur.fetchall()]
+
+    async def add_badge(self, user_id: int, name: str) -> bool:
+        cur = await self.conn.execute("INSERT OR IGNORE INTO succes(user_id, name, at) VALUES (?, ?, ?)", (user_id, name, int(time.time())))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    # --- Code du jour ---
+
+    async def code_of(self, user_id: int, day: str) -> tuple[list[str], bool]:
+        """(essais déjà faits, trouvé ou pas)."""
+        async with self.conn.execute("SELECT tries, solved FROM codes WHERE user_id = ? AND day = ?", (user_id, day)) as cur:
+            row = await cur.fetchone()
+        return (json.loads(row["tries"]), bool(row["solved"])) if row else ([], False)
+
+    async def save_code(self, user_id: int, day: str, tries: list[str], solved: bool) -> None:
+        await self.conn.execute(
+            "INSERT INTO codes(user_id, day, tries, solved) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(user_id, day) DO UPDATE SET tries = excluded.tries, solved = excluded.solved",
+            (user_id, day, json.dumps(tries), int(solved)),
+        )
+        await self.conn.commit()
+
+    async def solvers(self, day: str) -> int:
+        async with self.conn.execute("SELECT COUNT(*) AS n FROM codes WHERE day = ? AND solved > 0", (day,)) as cur:
+            return (await cur.fetchone())["n"]
+
+    async def code_streak(self, user_id: int) -> int:
+        """Codes trouvés d'affilée, un par jour, jusqu'à aujourd'hui (ou hier si celui du jour reste à faire)."""
+        async with self.conn.execute("SELECT day FROM codes WHERE user_id = ? AND solved > 0", (user_id,)) as cur:
+            days = {row["day"] for row in await cur.fetchall()}
+        streak = 0
+        while self.today(-streak - (self.today() not in days)) in days:
+            streak += 1
+        return streak
+
     # --- Flocko ---
 
     async def get_flocko(self, user_id: int) -> aiosqlite.Row | None:
@@ -548,6 +821,8 @@ class Database:
             """,
             (user_id, value, now, value, now, every),
         )
+        if cur.rowcount:
+            await self.conn.execute("INSERT INTO tirages(user_id, value, at) VALUES (?, ?, ?)", (user_id, value, now))
         await self.conn.commit()
         return cur.rowcount > 0
 
@@ -566,10 +841,13 @@ class Database:
 
     # --- Journal du jour (pour le résumé) ---
 
-    async def add_chat_line(self, user_id: int, name: str, text: str) -> None:
+    async def add_chat_line(
+        self, user_id: int, name: str, text: str, message_id: int | None = None, reply_to: int | None = None
+    ) -> None:
+        """`reply_to` : la personne à qui ce message répond."""
         await self.conn.execute(
-            "INSERT INTO chat_log(user_id, name, text, at) VALUES (?, ?, ?, ?)",
-            (user_id, name, text, int(time.time())),
+            "INSERT INTO chat_log(user_id, name, text, at, message_id, reply_to) VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, name, text, int(time.time()), message_id, reply_to),
         )
         await self.conn.commit()
 
@@ -588,15 +866,56 @@ class Database:
         await self.conn.execute("DELETE FROM chat_log WHERE at < ?", (int(time.time()) - hours * 3600,))
         await self.conn.commit()
 
+    async def react_to(self, message_id: int, change: int) -> aiosqlite.Row | None:
+        """Une réaction de plus ou de moins sur un message récent. Retourne ce message, ou None s'il n'est plus gardé."""
+        await self.conn.execute("UPDATE chat_log SET reactions = MAX(0, reactions + ?) WHERE message_id = ?", (change, message_id))
+        await self.conn.commit()
+        async with self.conn.execute("SELECT * FROM chat_log WHERE message_id = ?", (message_id,)) as cur:
+            return await cur.fetchone()
+
+    # --- Mémoire du groupe ---
+
+    async def remember(
+        self, kind: str, text: str, score: int = 0, user_id: int | None = None, name: str | None = None, message_id: int | None = None
+    ) -> None:
+        """Garde un souvenir ; le même message, plus applaudi qu'avant, ne fait que monter."""
+        await self.conn.execute(
+            "INSERT INTO souvenirs(kind, message_id, user_id, name, text, score, at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(message_id) DO UPDATE SET score = MAX(score, excluded.score)",
+            (kind, message_id, user_id, name, text, score, int(time.time())),
+        )
+        await self.conn.commit()
+
+    async def souvenirs(self, kind: str | None = None, user_id: int | None = None) -> list[aiosqlite.Row]:
+        """Du plus applaudi au moins applaudi."""
+        async with self.conn.execute(
+            "SELECT * FROM souvenirs WHERE (:kind IS NULL OR kind = :kind) AND (:who IS NULL OR user_id = :who) ORDER BY score DESC, at DESC",
+            {"kind": kind, "who": user_id},
+        ) as cur:
+            return list(await cur.fetchall())
+
+    async def forget_souvenirs(self, days: int) -> None:
+        await self.conn.execute("DELETE FROM souvenirs WHERE at < ?", (int(time.time()) - days * 86400,))
+        await self.conn.commit()
+
+    async def erase_memory(self, user_id: int | None = None) -> None:
+        """Efface les souvenirs et les conversations gardées : d'une personne, ou de tout le monde."""
+        for table in ("souvenirs", "chat_log"):
+            await self.conn.execute(f"DELETE FROM {table} WHERE ? IS NULL OR user_id = ?", (user_id, user_id))
+        await self.conn.commit()
+
     # --- Classements (/top, /profil) ---
 
     def _board(self, kind: str) -> tuple[str, tuple]:
         """Requête (user_id, value, at) d'un classement ; à égalité, le premier arrivé passe devant."""
         if kind == "flocko":
             return "SELECT user_id, best AS value, best_at AS at FROM flocko", ()
-        if kind == "feur":
+        if kind == "victimes":
             return "SELECT user_id, count AS value, user_id AS at FROM feur_stats", ()
-        return "SELECT user_id, SUM(count) AS value, MIN(rowid) AS at FROM activity WHERE day >= ? GROUP BY user_id", (self.today(-6),)
+        if kind == "collection":
+            return "SELECT user_id, COUNT(*) AS value, MAX(first_at) AS at FROM collection WHERE name != 'mega' GROUP BY user_id", ()
+        name, since = {"semaine": ("points", self.today(-6)), "chasseurs": ("feur", ""), "regne": ("regne", "")}[kind]
+        return "SELECT user_id, SUM(count) AS value, MIN(rowid) AS at FROM compteurs WHERE name = ? AND day >= ? GROUP BY user_id", (name, since)
 
     async def board(self, kind: str, offset: int, limit: int) -> list[aiosqlite.Row]:
         query, params = self._board(kind)

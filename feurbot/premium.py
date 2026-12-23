@@ -45,6 +45,11 @@ def set_map(site_map: dict[str, str]) -> None:
     _state["pattern"] = re.compile(rf"(?<!\u200d)(?:{alternatives})(?![\u200d\U0001F3FB-\U0001F3FF])")
 
 
+def custom_id(emoji: str) -> str | None:
+    """L'identifiant de notre version de cet emoji, s'il en a une."""
+    return _state["map"].get(emoji.replace(VS16, ""))
+
+
 def convert(html: str) -> tuple[str, int]:
     """Remplace les emoji connus hors code, liens et emoji déjà premium. Renvoie le texte et le nombre de remplacements."""
     pattern = _state["pattern"]
