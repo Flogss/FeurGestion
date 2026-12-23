@@ -24,23 +24,23 @@ _site: dict = {"at": float("-inf"), "data": None}
 
 # Une variante est tirée au hasard à chaque arrivée (jamais deux fois la même d'affilée)
 DEFAULT_TEXTS = [
-    "✨ Bienvenue {mention} sur <b>{chat}</b> ! Règle n°1 : ici on ne dit pas « quoi ». Tu sais très bien pourquoi. 🤫",
-    "🏠 Toc toc ? C'est {mention} ! Entre, essuie tes pieds, et surtout ne dis jamais « quoi ».",
+    "✨ Bienvenue {mention} sur <b>{chat}</b> ! Règle n°1 : ici on ne dit pas « quoi ». Tu sais très bien pourquoi. 😏",
+    "👋 Toc toc ? C'est {mention} ! Entre, essuie tes pieds, et surtout ne dis jamais « quoi ».",
     "🎉 Un membre sauvage apparaît : {mention} ! Il utilise « Dire bonjour ». C'est super efficace. (Membre n°{count})",
-    "☄️ {mention} vient d'atterrir sur <b>{chat}</b>. Bagages : aucun. Blagues nulles : bientôt mille.",
-    "📢 Attention tout le monde, {mention} est là ! Faites semblant d'être normaux.",
+    "💥 {mention} vient d'atterrir sur <b>{chat}</b>. Bagages : aucun. Blagues nulles : bientôt mille.",
+    "🚨 Attention tout le monde, {mention} est là ! Faites semblant d'être normaux.",
     "🆓 {mention} a rejoint le groupe. Les pizzas sont pour les admins, désolé. Les blagues, elles, sont gratuites.",
-    "💡 Expérience n°{count} : on ajoute {mention} au groupe et on observe. Bonne chance.",
+    "🧪 Expérience n°{count} : on ajoute {mention} au groupe et on observe. Bonne chance.",
     "👀 {mention} est arrivé. Petit conseil de survie : si on te dit « quoi », réponds « feur ».",
-    "▶️ Et voici {mention}, dans le rôle du petit nouveau. Membre n°{count}. Action !",
+    "🎬 Et voici {mention}, dans le rôle du petit nouveau. Membre n°{count}. Action !",
     "🛡 Bienvenue soldat {mention}. Ta mission : survivre aux blagues. Tes chances : faibles.",
     "🔔 Ding dong, {mention} est entré. Les admins t'ont à l'œil. Enfin, quand ils sont réveillés.",
-    "🌶 {mention} débarque sur <b>{chat}</b> ! Tape <code>/flocko</code> pour connaître ton taux de flocko. C'est vital.",
+    "🔥 {mention} débarque sur <b>{chat}</b> ! Tape <code>/flocko</code> pour connaître ton taux de flocko. C'est vital.",
 ]
 # Ancien message unique : remplacé par les variantes s'il n'avait pas été personnalisé
 OLD_DEFAULT = (
     "✨ Bienvenue {mention} sur <b>{chat}</b> !\n"
-    "Règle n°1 : ici on ne dit pas « quoi ». Tu sais très bien pourquoi. 🤫"
+    "Règle n°1 : ici on ne dit pas « quoi ». Tu sais très bien pourquoi. 😏"
 )
 DEFAULT_WELCOME = {"enabled": True, "texts": DEFAULT_TEXTS, "media_type": None, "media_id": None}
 
@@ -164,7 +164,7 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
             conf["media_type"] = conf["media_id"] = None
         await db.set_setting("welcome", conf)
         await _preview(message, conf, pick_text(conf["texts"]), bot, cfg)
-        await message.reply("✅ Fait 🔼")
+        await message.reply("✅ Fait")
         return
 
     if keyword in ("list", "liste") and len(args.split()) == 1:
@@ -198,7 +198,7 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
             return
         conf["texts"].append(text)
         if await _save_with_preview(message, conf, text, bot, db, cfg):
-            await message.reply("✅ Variante ajoutée 🔼")
+            await message.reply("✅ Variante ajoutée")
         return
 
     new_text = html_args(message)
@@ -214,4 +214,4 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
     if new_text:
         conf["texts"] = [new_text]
     if await _save_with_preview(message, conf, conf["texts"][0] if new_text else pick_text(conf["texts"]), bot, db, cfg):
-        await message.reply("✅ Enregistré 🔼")
+        await message.reply("✅ Enregistré")

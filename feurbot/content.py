@@ -14,12 +14,12 @@ from .utils import mention
 MEDIA_LABELS = {
     "photo": "📎 photo",
     "animation": "📎 GIF",
-    "video": "▶️ vidéo",
+    "video": "🎬 vidéo",
     "document": "📎 fichier",
     "audio": "🎵 audio",
-    "voice": "🎙 vocal",
+    "voice": "🔊 vocal",
     "sticker": "🤡 sticker",
-    "video_note": "🔴 vidéo ronde",
+    "video_note": "🎬 vidéo ronde",
 }
 CAPTIONLESS = ("sticker", "video_note")
 

@@ -4,9 +4,11 @@ Lancer : python tests/smoke.py            (tout)
          python tests/smoke.py duel top   (seulement les tests dont le nom contient un de ces mots)
 """
 
+import ast
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -24,7 +26,7 @@ from aiogram import Bot  # noqa: E402
 from aiogram.client.default import DefaultBotProperties  # noqa: E402
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter, TelegramServerError  # noqa: E402
 from aiogram.filters import Command  # noqa: E402
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, User  # noqa: E402
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputPollOption, User  # noqa: E402
 from faux_telegram import BOT_ID, CHAT, FakeSession, World, check_html  # noqa: E402
 
 from feurbot import ai, commands, deezer, images, jokes, middlewares, premium, site, univers, utils  # noqa: E402
@@ -897,9 +899,9 @@ async def test_top_et_profil(w):
     await w.say(member, "/topflocko")
     photo = w.of("SendPhoto")[0]
     assert photo.photo.data.startswith(b"\xff\xd8") and not photo.caption
-    assert w.buttons() == {"💬 Semaine": None, "🎯 Flocko": "danger", "🤡 Quoi": None, "⬅️ Suivant": None}
+    assert w.buttons() == {"💬 Semaine": None, "🎯 Flocko": "danger", "🤡 Quoi": None, "‹ Suivant": None}
     await w.press(member, "Suivant")
-    assert w.of("EditMessageMedia")[0].media.media.data.startswith(b"\xff\xd8") and "Précédent ➡️" in w.buttons()
+    assert w.of("EditMessageMedia")[0].media.media.data.startswith(b"\xff\xd8") and "Précédent ›" in w.buttons()
     utils._cooldowns.clear()
     await w.say(member, "/topflocko")
     assert isinstance(w.of("SendPhoto")[0].photo, str), "rien n'a changé : la même image est renvoyée"
@@ -1244,28 +1246,53 @@ async def test_emojis_de_la_marque(w):
     middleware = premium.PremiumEmojiMiddleware()
     w.session.middleware(middleware)
     try:
-        premium.set_map({"🎉": "777"})
-        await w.bot.send_message(CHAT, "🎉 Fête <code>🎉</code> ⛔️")
+        premium.set_map({"🚀": "777"})
+        await w.bot.send_message(CHAT, "🚀 Fête <code>🚀</code> ⛔️")
         text = w.public()[-1]
-        assert text.startswith('<tg-emoji emoji-id="777">🎉</tg-emoji> Fête <code>🎉</code> ')
+        assert text.startswith('<tg-emoji emoji-id="777">🚀</tg-emoji> Fête <code>🚀</code> ')
         assert univers.UNIVERS["icones"]["⛔"] in text, "l'objet FEUR passe avant celui du site"
         await w.bot.send_message(CHAT, "x", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🎉 Fête", callback_data="x"), InlineKeyboardButton(text="🎉", callback_data="y")]]))
+            InlineKeyboardButton(text="🚀 Fête", callback_data="x"), InlineKeyboardButton(text="🚀", callback_data="y")]]))
         first, alone = w.of("SendMessage")[-1].reply_markup.inline_keyboard[0]
-        assert (first.text, first.icon_custom_emoji_id) == ("Fête", "777") and alone.text == "🎉"
+        assert (first.text, first.icon_custom_emoji_id) == ("Fête", "777") and alone.text == "🚀"
+        sent = await w.bot.send_message(CHAT, "Mort de rire 😂 💀")
+        assert premium._stripped(w.of("SendMessage")[-1], sent), "un message revenu sans nos emojis doit se voir dans les journaux"
+        assert w.public()[-1].count("<tg-emoji") == 2, "les personnages remplacent les emojis qu'ils jouent"
+        await w.bot.send_poll(CHAT, "Qui < quoi ? 🗿", [InputPollOption(text="Moi 😭"), InputPollOption(text="Toi")])
+        poll = w.of("SendPoll")[-1]
+        assert poll.question.startswith("Qui &lt; quoi ? <tg-emoji") and poll.question_parse_mode == "HTML"
+        assert "<tg-emoji" in poll.options[0].text and poll.options[1].text == "Toi"
+        await w.bot.answer_callback_query("1", text="⛔️ Réservé à l'équipe.")
+        assert w.of("AnswerCallbackQuery")[-1].text == "Réservé à l'équipe.", "une bulle d'alerte n'accepte pas nos emojis"
         w.session.fail = lambda m: TelegramBadRequest(method=m, message="custom emoji refusé") if "tg-emoji" in (m.text or "") else None
-        await w.bot.send_message(CHAT, "🎉 encore")
-        assert w.public()[-1] == "🎉 encore"
+        await w.bot.send_message(CHAT, "🚀 encore")
+        assert w.public()[-1] == "🚀 encore"
         w.session.fail = lambda m: TelegramBadRequest(method=m, message="message is not modified")
         w.session.calls.clear()
         try:
-            await w.bot.edit_message_text("🎉 pareil", chat_id=CHAT, message_id=5)
+            await w.bot.edit_message_text("🚀 pareil", chat_id=CHAT, message_id=5)
         except TelegramBadRequest:
             pass
         assert len(w.session.calls) == 1, "un double clic ferait perdre les emojis de la marque"
     finally:
         w.session.middleware.unregister(middleware)
         premium.set_map({})
+
+
+async def test_aucun_emoji_ordinaire(w):
+    """Chaque emoji écrit dans le code du bot a sa version FEUR. Seules les réactions restent ordinaires (règle Telegram)."""
+    premium.set_map({})
+    emoji = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u23E9-\u23FF]")
+    missing = set()
+    for path in (p for p in Path("feurbot").rglob("*.py") if p.name != "premium.py"):
+        tree = ast.parse(path.read_text())
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.body and isinstance(n.body[0], ast.Expr)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                left = re.sub(r"<tg-emoji.*?</tg-emoji>", "", premium.convert(node.value.replace("<code>", "").replace("</code>", ""))[0])
+                missing |= {(path.name, char) for char in emoji.findall(left)}
+    assert missing <= {("passive.py", "🫡"), ("univers.py", "⬛")}, missing
 
 
 # ---------------------------------------------------------------- Lancement

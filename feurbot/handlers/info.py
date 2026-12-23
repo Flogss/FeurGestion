@@ -99,7 +99,7 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
     if target is None:
         target = Target.from_user(message.from_user)
 
-    status = "❔ Inconnu"
+    status = "❓ Inconnu"
     is_bot = False
     try:
         member = await bot.get_chat_member(cfg.chat_id, target.id)

@@ -18,6 +18,10 @@ _PIXELS = {
 }
 
 
+# Ce que l'IA a le droit d'employer : un emoji par personnage, remplacé à l'envoi par sa version FEUR.
+EMOJIS = " ".join(item["emojis"].split()[0] for name, item in CREATIONS.items() if name not in ("mega", "megafixe", "doigt"))
+
+
 def tag(emoji_id: str, fallback: str) -> str:
     return f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'
 

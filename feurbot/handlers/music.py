@@ -2,7 +2,7 @@
 
 La liste montre les pochettes. Le morceau choisi part d'abord comme une carte avec la pochette, puis le bot
 la remplace par l'extrait de 30 s, pochette intégrée au lecteur (automatique si le « inline feedback » est
-activé dans @BotFather, sinon avec le bouton ▶️).
+activé dans @BotFather, sinon avec le bouton 🎵).
 """
 
 import asyncio
@@ -44,7 +44,7 @@ def _caption(track: deezer.Track) -> str:
 def _result(track: deezer.Track) -> InlineQueryResultArticle:
     play = (
         InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="▶️ Écouter l'extrait", callback_data=f"play:{track.id}")]]
+            inline_keyboard=[[InlineKeyboardButton(text="🎵 Écouter l'extrait", callback_data=f"play:{track.id}")]]
         )
         if track.preview
         else None
@@ -77,7 +77,7 @@ async def on_inline(query: InlineQuery) -> None:
         log.warning("Recherche Deezer « %s » impossible : %s", text, exc)
         await query.answer(
             [], cache_time=5,
-            button=InlineQueryResultsButton(text="😮 Deezer fait la sieste, réessaie dans un instant", start_parameter="musique"),
+            button=InlineQueryResultsButton(text="Deezer fait la sieste, réessaie dans un instant", start_parameter="musique"),
         )
         return
 
@@ -85,7 +85,7 @@ async def on_inline(query: InlineQuery) -> None:
     if offset == 0 and not text:
         button = InlineQueryResultsButton(text="🔥 Top France — tape un titre ou un artiste", start_parameter="musique")
     elif offset == 0 and not tracks:
-        button = InlineQueryResultsButton(text=f"🤫 Rien pour « {text[:40]} ». Même pas un feur.", start_parameter="musique")
+        button = InlineQueryResultsButton(text=f"Rien pour « {text[:40]} ». Même pas un feur.", start_parameter="musique")
 
     await query.answer(
         [_result(track) for track in tracks],
@@ -153,7 +153,7 @@ async def on_chosen(result: ChosenInlineResult, bot: Bot, db: Database, cfg: Con
     try:
         await _play(result.inline_message_id, int(result.result_id[2:]), bot, db, cfg)
     except (deezer.DeezerError, TelegramAPIError) as exc:
-        log.info("Extrait non posé automatiquement (%s) : le bouton ▶️ reste", exc)
+        log.info("Extrait non posé automatiquement (%s) : le bouton « Écouter » reste", exc)
 
 
 @router.callback_query(F.data.startswith("play:"))
@@ -167,9 +167,9 @@ async def on_play(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         if "not modified" in exc.message:
             await callback.answer()
             return
-        await callback.answer("😮 Extrait indisponible pour le moment, réessaie.", show_alert=True)
+        await callback.answer("Extrait indisponible pour le moment, réessaie.", show_alert=True)
         return
     except (deezer.DeezerError, TelegramAPIError):
-        await callback.answer("😮 Extrait indisponible pour le moment, réessaie.", show_alert=True)
+        await callback.answer("Extrait indisponible pour le moment, réessaie.", show_alert=True)
         return
-    await callback.answer("▶️ C'est parti !" if played else "Pas d'extrait pour ce morceau, désolé.")
+    await callback.answer("C'est parti !" if played else "Pas d'extrait pour ce morceau, désolé.")

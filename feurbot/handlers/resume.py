@@ -15,6 +15,7 @@ from .. import ai
 from ..config import Config
 from ..db import Database
 from ..filters import IsAdmin
+from ..univers import EMOJIS
 from ..utils import PREFIXES, every_day, whisper
 from .reglages import is_on
 
@@ -31,6 +32,7 @@ SYSTEM = (
     "message). Fais un résumé TRÈS COURT, drôle et clair, en français simple, exactement dans ce format :\n"
     "• <emoji> <sujet> : <ce qui s'est passé, avec les pseudos, 15 mots maximum>\n"
     "(3 à 5 puces maximum, seulement les moments qui comptent)\n"
+    f"Emojis des puces, seulement parmi : {EMOJIS}\n"
     "🏆 Moment du jour : <une ligne>\n"
     "🤡 Prix du jour : <pseudo> — <pourquoi, une ligne>\n"
     "Rien d'autre : pas d'introduction, pas de conclusion, pas de phrases longues. Une seule blague "

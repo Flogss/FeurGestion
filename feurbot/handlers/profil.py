@@ -188,9 +188,9 @@ def _keyboard(tab: str, page: int, pages: int) -> InlineKeyboardMarkup:
     # Comme demandé : flèche de gauche = page suivante, flèche de droite = page précédente
     arrows = []
     if page < pages:
-        arrows.append(InlineKeyboardButton(text="⬅️ Suivant", callback_data=f"top:{tab}:{page + 1}"))
+        arrows.append(InlineKeyboardButton(text="‹ Suivant", callback_data=f"top:{tab}:{page + 1}"))
     if page > 1:
-        arrows.append(InlineKeyboardButton(text="Précédent ➡️", callback_data=f"top:{tab}:{page - 1}"))
+        arrows.append(InlineKeyboardButton(text="Précédent ›", callback_data=f"top:{tab}:{page - 1}"))
     return InlineKeyboardMarkup(inline_keyboard=[tabs, arrows] if arrows else [tabs])
 
 
