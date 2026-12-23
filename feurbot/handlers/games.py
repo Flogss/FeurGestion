@@ -1,9 +1,10 @@
-"""Jeux qui piquent un peu : la roulette, avec un seul barillet pour tout le groupe, et le duel au réflexe."""
+"""Jeux qui piquent un peu : la roulette, avec un seul barillet pour tout le groupe, et le duel au réflexe, avec une couronne à prendre."""
 
 import asyncio
 import logging
 import random
 import time
+from dataclasses import dataclass, field
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus, ChatType
@@ -15,9 +16,11 @@ from ..config import Config
 from ..db import Database
 from ..filters import IsMember
 from ..jokes import ROULETTE_DEAD, ROULETTE_SAFE
+from ..moteur import draw
 from ..targets import Target, reply_error, resolve_target, target_from_id
 from ..utils import PREFIXES, edit, group_admin_ids, in_chat, too_fast, whisper
 from .moderation import apply_sanction
+from .recompenses import gift, progress
 from .reglages import is_on
 
 log = logging.getLogger(__name__)
@@ -26,14 +29,18 @@ router = Router(name="games")
 
 GAME_MUTE = 60  # secondes
 ACCEPT_WITHIN = 300
-SUSPENSE = (2, 6)  # secondes avant le signal
+SUSPENSE = (2, 5)  # secondes avant la première surprise
+TEASE = (1, 2.5)  # secondes entre deux fausses alertes
 SHOOT_WITHIN = 15
+TOO_EARLY = 0.15  # personne ne lit et ne touche l'écran plus vite : le tir était parti avant le signal
+PAID_WINS = 3  # duels gagnés payés en points par jour
+CROWN_HOLDS = 72 * 3600  # sans duel gagné pendant ce temps, la couronne tombe
+FEINTS = ["FEUILLE !", "FEUTRE !", "FEUR !", "FEUILLETÉ !", "FAUX !"]
+SIGNAL = "🔥 <b>FEU !</b>"
 
-_barrel: list[bool] = []  # coups restants, dont un seul est une balle
-_duels: dict[int, float] = {}  # message du duel en cours -> instant du signal (0 tant qu'il n'est pas donné)
 
-
-async def _closed(message: Message, db: Database) -> bool:
+async def closed(message: Message, db: Database) -> bool:
+    """Un jeu ne se lance pas ici, ou pas maintenant : la personne sait pourquoi."""
     if message.chat.type == ChatType.PRIVATE:
         await whisper(message, "⚔️ Seulement dans le groupe.")
     elif not await is_on(db, "jeux"):
@@ -60,33 +67,101 @@ async def _game_mute(user_id: int, reason: str, bot: Bot, db: Database, cfg: Con
     return True
 
 
-# --- Roulette : le danger monte à chaque coup ---
+# --- Roulette : le danger monte à chaque coup, la récompense aussi ---
+
+_barrel: list[bool] = []  # coups restants, dont un seul est une balle
 
 
 @router.message(Command("roulette", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_roulette(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
-    if await _closed(message, db) or await too_fast(message, f"roulette:{message.from_user.id}", 10):
+    if await closed(message, db) or await too_fast(message, f"roulette:{message.from_user.id}", 10):
         return
-    if not _barrel:
-        _barrel.extend(random.sample([True] + [False] * 5, 6))
-    if not _barrel.pop():
-        risk = f"1 chance sur {len(_barrel)}" if len(_barrel) > 1 else "le prochain y passe"
-        await message.reply(f"🔫 {random.choice(ROULETTE_SAFE)}\n<i>Coup suivant : {risk}</i>")
+    if len(_barrel) < 2:  # neuf, ou plus que la balle : personne ne tirerait un coup perdu d'avance
+        _barrel[:] = random.sample([True] + [False] * 5, 6)
+    risk, dead = len(_barrel), _barrel.pop()
+    player = Target.from_user(message.from_user)
+    streak = await db.get_setting("roulette", {"serie": 0, "record": 0})
+    if dead:
+        _barrel.clear()
+        await db.set_setting("roulette", {"serie": 0, "record": max(streak["record"], streak["serie"])})
+        record = f"\nRecord du groupe : <b>{streak['serie']} clics</b> de suite." if streak["serie"] > max(streak["record"], 7) else ""
+        if await _game_mute(player.id, "roulette", bot, db, cfg):
+            await message.reply(f"💥 {draw('pan', ROULETTE_DEAD).format(mention=player.mention)}{record}")
+        else:
+            await message.reply(f"💥 PAN ! {player.mention} est admin : gilet pare-balles.{record}")
         return
-    _barrel.clear()
-    who = Target.from_user(message.from_user).mention
-    if await _game_mute(message.from_user.id, "roulette", bot, db, cfg):
-        await message.reply(f"💥 {random.choice(ROULETTE_DEAD).format(mention=who)}")
+    await db.set_setting("roulette", {**streak, "serie": streak["serie"] + 1})
+    await db.bump(player.id, "survie")
+    left = len(_barrel)
+    if left < 2:
+        after = "Il ne restait que la balle. Barillet rechargé."
     else:
-        await message.reply(f"💥 PAN ! {who} est admin : gilet pare-balles.")
+        after = f"Coup suivant : 1 chance sur {left}" + (", et un personnage si tu survis" if left <= 3 else "")
+    await message.reply(f"🔫 {draw('clic', ROULETTE_SAFE)}\n<i>{after}</i>")
+    if risk <= 3 and await db.bump(player.id, "roulette payée") == 1:
+        await gift(player.id, f"1 chance sur {risk} d'y passer, et tu es là.", bot, db, cfg)
+    await progress(player, bot, db, cfg)
 
 
-# --- Duel : au signal, le premier qui tire gagne ---
+# --- La couronne : elle va au vainqueur, se perd en perdant, en fuyant, ou en ne se battant plus ---
+
+
+async def crown(db: Database) -> dict | None:
+    """{"id", "since", "won"} : qui la porte, règne compté jusqu'où, dernier duel gagné. None : elle est à terre."""
+    held = await db.get_setting("couronne")
+    if held and time.time() - held["won"] > CROWN_HOLDS:
+        await _count_reign(held, db)
+        await db.set_setting("couronne", None)
+        return None
+    return held
+
+
+async def _count_reign(held: dict, db: Database) -> None:
+    minutes = int(time.time() - held["since"]) // 60
+    if minutes > 0:
+        held["since"] += minutes * 60
+        await db.bump(held["id"], "regne", minutes)
+
+
+async def settle_crown(db: Database) -> None:
+    """Le règne en cours compte aussi : à appeler avant de montrer un classement."""
+    held = await crown(db)
+    if held and time.time() - held["since"] >= 60:
+        await _count_reign(held, db)
+        await db.set_setting("couronne", held)
+
+
+async def _claim_crown(winner: int, loser: int, db: Database) -> str:
+    """Après une victoire. Retourne la ligne à ajouter au résultat."""
+    held, now = await crown(db), int(time.time())
+    if held and held["id"] == winner:
+        await db.set_setting("couronne", {**held, "won": now})
+        return "\n👑 La couronne ne bouge pas."
+    if held and held["id"] != loser:
+        return ""
+    if held:
+        await _count_reign(held, db)
+    await db.set_setting("couronne", {"id": winner, "since": now, "won": now})
+    await db.bump(winner, "couronne")
+    return "\n👑 <b>La couronne change de tête.</b>" if held else "\n👑 <b>La couronne était à terre. Plus maintenant.</b>"
+
+
+# --- Duel : au signal, le premier qui tire gagne. Tirer sur une fausse alerte, c'est perdre ---
+
+
+@dataclass
+class Duel:
+    signal: float = 0.0  # instant du « FEU », 0 tant qu'il n'est pas donné
+    over: bool = False
+    screen: asyncio.Lock = field(default_factory=asyncio.Lock)  # un seul changement d'écran à la fois
+
+
+_duels: dict[int, Duel] = {}  # message -> duel en cours
 
 
 @router.message(Command("duel", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
-    if await _closed(message, db):
+    if await closed(message, db):
         return
     target, _, error = await resolve_target(message, command.args or "", bot, db, cfg)
     if error or target is None:
@@ -98,9 +173,11 @@ async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Datab
     if await too_fast(message, f"duel:{message.from_user.id}", 30):
         return
     data = f"{message.from_user.id}:{target.id}:{int(time.time())}"
+    held = await crown(db)
+    stake = "\n👑 La couronne est en jeu." if held is None or held["id"] in (target.id, message.from_user.id) else ""
     await message.reply(
         f"⚔️ {Target.from_user(message.from_user).mention} défie {target.mention}\n"
-        "Au signal, le premier qui tire gagne. L'autre se tait 1 min.",
+        f"Au mot FEU, le premier qui tire gagne. L'autre se tait 1 min.{stake}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="⚔️ J'accepte", style="success", callback_data=f"duel:ok:{data}"),
             InlineKeyboardButton(text="👢 Je fuis", style="danger", callback_data=f"duel:no:{data}"),
@@ -127,43 +204,63 @@ async def on_duel(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
     if key in _duels:
         await callback.answer()  # double clic : le duel est déjà lancé
         return
-    a = (await target_from_id(challenger, bot, db, cfg)).mention
-    b = Target.from_user(callback.from_user).mention
+    a = await target_from_id(challenger, bot, db, cfg)
+    b = Target.from_user(callback.from_user)
     await callback.answer()
     if time.time() - int(created) > ACCEPT_WITHIN:
         await edit(callback, "⏳ Duel expiré.")
     elif choice == "no":
-        await edit(callback, f"👢 {b} <b>fuit</b> devant {a}. 🤡")
+        held = await crown(db)
+        lost = await _claim_crown(a.id, b.id, db) if held and held["id"] == b.id else ""
+        await edit(callback, f"👢 {b.mention} <b>fuit</b> devant {a.mention}. 🤡{lost}")
     elif key not in _duels:
-        await _fight(callback, f"⚔️ {a} contre {b}", f"duel:shoot:{challenger}:{opponent}:{created}")
+        await _fight(callback, f"⚔️ {a.mention} contre {b.mention}", f"duel:shoot:{challenger}:{opponent}:{created}")
 
 
 async def _fight(callback: CallbackQuery, title: str, shoot: str) -> None:
     key = callback.message.message_id
-    _duels[key] = 0.0
+    duel = _duels[key] = Duel()
+    trigger = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔫 Tirer", style="danger", callback_data=shoot)]])
+    feints = random.sample(FEINTS, random.choice((0, 1, 1, 2)))
+    screens = ["<i>Main sur l'arme. On tire au mot FEU, pas avant.</i>", *(f"<b>{feint}</b>" for feint in feints), SIGNAL]
     try:
-        await edit(callback, f"{title}\n<i>Main sur l'arme…</i>")
-        await asyncio.sleep(random.uniform(*SUSPENSE))
-        trigger = InlineKeyboardButton(text="🔫 Tirer", style="danger", callback_data=shoot)
-        await edit(callback, f"{title}\n<b>🔥 FEU !</b>", InlineKeyboardMarkup(inline_keyboard=[[trigger]]))
-        if key in _duels:  # sinon quelqu'un a déjà tiré, le temps que Telegram nous confirme l'envoi du signal
-            _duels[key] = time.monotonic()
-            await asyncio.sleep(SHOOT_WITHIN)
+        for step, text in enumerate(screens):
+            async with duel.screen:
+                if duel.over:
+                    return
+                if text == SIGNAL:
+                    duel.signal = time.monotonic()
+                await edit(callback, f"{title}\n{text}", trigger)
+            await asyncio.sleep(SHOOT_WITHIN if text == SIGNAL else random.uniform(*(TEASE if step else SUSPENSE)))
+        if not duel.over:
+            duel.over = True
+            await edit(callback, f"{title}\n🤡 Personne n'a tiré. Deux lâches.")
     finally:
-        unfinished = _duels.pop(key, None)
-    if unfinished is not None:
-        await edit(callback, f"{title}\n🤡 Personne n'a tiré. Deux lâches.")
+        _duels.pop(key, None)
 
 
 async def _shoot(callback: CallbackQuery, challenger: int, opponent: int, bot: Bot, db: Database, cfg: Config) -> None:
-    signal = _duels.pop(callback.message.message_id, None)  # le premier arrivé le retire : l'autre a perdu
-    if signal is None:
+    now, duel = time.monotonic(), _duels.get(callback.message.message_id)
+    if duel is None or duel.over:
         await callback.answer("💥 Trop tard.")
         return
-    await callback.answer("🎯 Touché !")
-    winner = Target.from_user(callback.from_user)
-    loser = await target_from_id(opponent if winner.id == challenger else challenger, bot, db, cfg)
-    delay = f" en {time.monotonic() - signal:.2f} s".replace(".", ",") if signal else ""
+    duel.over = True  # avant toute attente : un seul tir compte
+    delay = now - duel.signal if duel.signal else 0
+    early = delay < TOO_EARLY
+    await callback.answer("Trop tôt !" if early else "🎯 Touché !")
+    shooter = Target.from_user(callback.from_user)
+    other = await target_from_id(opponent if shooter.id == challenger else challenger, bot, db, cfg)
+    winner, loser = (other, shooter) if early else (shooter, other)
+    if early:
+        story = f"🏆 {winner.mention} n'a pas bougé. {loser.mention} a tiré avant le mot."
+    else:
+        seconds = f"{delay:.2f}".replace(".", ",")
+        story = f"🏆 {winner.mention} a tiré en {seconds} s"
+    if await db.bump(winner.id, "duel") <= PAID_WINS:
+        await db.add_points(winner.id, 5)
+    crowned = await _claim_crown(winner.id, loser.id, db)
     muted = await _game_mute(loser.id, "duel", bot, db, cfg)
     outcome = f"💥 {loser.mention} se tait 1 min" if muted else f"🛡 {loser.mention} est admin : aucun effet"
-    await edit(callback, f"🏆 {winner.mention} a tiré{delay}\n{outcome}")
+    async with duel.screen:  # un changement d'écran déjà parti ne doit pas recouvrir le résultat
+        await edit(callback, f"{story}\n{outcome}{crowned}")
+    await progress(winner, bot, db, cfg)

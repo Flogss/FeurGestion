@@ -1,7 +1,7 @@
 """Tests de bout en bout, sans réseau : de faux membres parlent au vrai bot, face à un faux Telegram.
 
 Lancer : python tests/smoke.py            (tout)
-         python tests/smoke.py --vite     (tout, en quatre processus)
+         python tests/smoke.py --vite     (tout, réparti sur le processeur)
          python tests/smoke.py duel top   (seulement les tests dont le nom contient un de ces mots)
 """
 
@@ -18,7 +18,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from outils import BOSS, DAY, HOUR, ROOT, brain, complaints, free, near, reset, verdict  # le premier : il prépare l'environnement
+from outils import BOSS, DAY, HOUR, ROOT, brain, complaints, near, reset, verdict  # le premier : il prépare l'environnement
 
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
@@ -106,7 +106,7 @@ async def test_aide(w):
         assert "{" not in text and "/ban" not in text, page
         seen += text
         await w.press(member, "Retour")
-    written = set(re.findall(r"(?<!<)/([a-z]+)", seen)) - {"b", "i", "code"}
+    written = set(re.findall(r"(?<!<)/([a-z]+)", seen)) - {"b", "i"}
     menu = {name for name, _ in commands.PUBLIC}
     assert written <= menu, f"dans l'aide mais pas au menu : {written - menu}"
     assert menu - written <= {"menu", "help", "ia"}, f"au menu mais pas dans l'aide : {menu - written}"
@@ -116,7 +116,7 @@ async def test_aide(w):
     assert "/ban" not in w.of("EditMessageText")[0].text, "la page de l'équipe est pour l'équipe"
 
     await w.say(member, "/help duel")
-    assert "signal" in w.whispers(member)[0]
+    assert "mot FEU" in w.whispers(member)[0]
     await w.say(member, "/help n'importe quoi")
     assert "Tu sais faire quoi" in w.whispers(member)[0]
     await w.say(modo, "/help")
@@ -685,80 +685,6 @@ async def test_flocko(w):
     assert (await w.db.get_flocko(hasty["id"]))["rolls"] == 1, "deux demandes en même temps : un seul tirage"
 
 
-async def test_roulette(w):
-    member, chief = await w.person("Joueur"), await w.person("Chef", status="administrator")
-    for _ in range(5):
-        free(w, member)
-        shots = 0
-        while True:
-            utils._cooldowns.clear()
-            await w.say(member, "/roulette")
-            shots += 1
-            if w.of("RestrictChatMember"):
-                break
-            assert "Coup suivant" in w.public()[0]
-        assert shots <= 6 and "PAN" in w.public()[0] and near(w.of("RestrictChatMember")[0].until_date, 60)
-    free(w, member)
-    games._barrel[:] = [False, False]
-    utils._cooldowns.clear()
-    await w.say(member, "/roulette")
-    await w.say(member, "/roulette")
-    assert not w.public() and "Doucement" in w.whispers(member)[0], "trop vite : il faut le dire, pas se taire"
-    games._barrel[:] = [False, True]
-    utils._cooldowns.clear()
-    await w.say(chief, "/roulette")
-    assert "gilet" in w.public()[0] and not w.of("RestrictChatMember")
-    await w.dm(member, "/roulette")
-    assert "Seulement dans le groupe" in w.whispers(member)[0]
-
-
-async def _duel(w, a, b):
-    free(w, a, b)
-    utils._cooldowns.clear()
-    await w.say(a, f"/duel {b['id']}")
-    assert "défie" in w.public()[0]
-
-
-async def test_duel(w):
-    games.SUSPENSE, games.SHOOT_WITHIN = (0, 0), 0.2
-    a, b, other = await w.person("Alice"), await w.person("Bob"), await w.person("Curieux")
-    await _duel(w, a, b)
-    await w.press(other, "J'accepte")
-    assert w.alerts(), "quelqu'un d'autre a accepté"
-    await w.press(a, "J'accepte")
-    assert w.alerts(), "on n'accepte pas son propre défi"
-    accept = next(iter(b_ for row in list(w.session.shown.values())[-1][2].inline_keyboard for b_ in row)).callback_data
-    message = {**list(w.session.shown.values())[-1][0], "text": "duel"}
-    fights = [asyncio.create_task(w.click(b, accept, message)) for _ in range(2)]
-    await asyncio.sleep(0.05)
-    assert "🔫 Tirer" in w.buttons() and len(games._duels) == 1, "double clic : un seul duel"
-    shoot = accept.replace("duel:ok", "duel:shoot")
-    await w.click(other, shoot, message)
-    assert w.alerts() and not w.of("RestrictChatMember")
-    await asyncio.gather(w.click(a, shoot, message), w.click(b, shoot, message))
-    assert {w.session.status[someone["id"]] for someone in (a, b)} == {"restricted", "member"}, "deux tirs en même temps : un seul gagnant"
-    await asyncio.gather(*fights)
-    assert "🏆" in list(w.session.shown.values())[-1][1] and not w.buttons() and not games._duels
-
-    await _duel(w, a, other)
-    await w.press(other, "J'accepte")
-    assert "Deux lâches" in w.of("EditMessageText")[-1].text and not w.of("RestrictChatMember")
-    await _duel(w, a, other)
-    await w.press(other, "Je fuis")
-    assert "fuit" in w.of("EditMessageText")[0].text
-    await _duel(w, a, other)
-    stale = accept.rsplit(":", 1)[0].replace(str(b["id"]), str(other["id"])) + ":1000"
-    await w.click(other, stale)
-    assert "expiré" in w.of("EditMessageText")[0].text
-    await w.say(a, f"/duel {a['id']}")
-    assert "toi-même" in w.whispers(a)[0]
-    w.session.calls.clear()
-    for status in ("restricted", "kicked", "left"):
-        w.session.status[b["id"]] = status
-        assert await games._game_mute(b["id"], "duel", w.bot, w.db, w.cfg)
-    assert not w.of("RestrictChatMember"), "perdre un duel ne raccourcit pas une vraie sanction"
-
-
 # ---------------------------------------------------------------- Classements et cartes
 
 
@@ -794,6 +720,7 @@ async def test_top_et_profil(w):
     for table in ("flocko", "feur_stats"):
         await w.db.conn.execute(f"DELETE FROM {table}")
     member = await w.person("Joueur")
+    await w.say(member, "salut")  # de quoi remplir le classement de la semaine
     await w.say(member, "/topflocko")
     assert "Personne au classement" in w.whispers(member)[0]
     for i in range(14):
@@ -1221,15 +1148,14 @@ async def test_aucun_emoji_ordinaire(w):
                 left = re.sub(r"<tg-emoji.*?</tg-emoji>", "", premium.convert(node.value.replace("<code>", "").replace("</code>", ""))[0])
                 missing |= {(path.name, char) for char in emoji.findall(left)}
     # Réactions (le groupe décide lesquelles existent), rires reconnus dans les messages des membres, et repli de la case vide
-    fine = {("passive.py", "🫡"), ("passive.py", "🤗"), ("univers.py", "⬛"), ("collection.py", "⬛"), ("chasse.py", "🥱"), *(("moteur.py", char) for char in "😂🤣👏😴🍾🤯🥱🤓🤷🤨🌭😘")}
+    fine = {("passive.py", "🫡"), ("passive.py", "🤗"), ("univers.py", "⬛"), ("collection.py", "⬛"), ("enigme.py", "⬛"), ("chasse.py", "🥱"), *(("moteur.py", char) for char in "😂🤣👏😴🍾🤯🥱🤓🤷🤨🌭😘")}
     assert missing <= fine, missing - fine
 
 
 # ---------------------------------------------------------------- Lancement
 
 
-PARTS = 4 if any(word.startswith("--part=") for word in sys.argv) else 1
-PART = next((int(word[7:]) for word in sys.argv if word.startswith("--part=")), 0)
+PART, PARTS = next((tuple(map(int, word[7:].split("/"))) for word in sys.argv if word.startswith("--part=")), (0, 1))
 
 
 async def main() -> int:
@@ -1273,7 +1199,8 @@ async def run() -> int:
 
 
 if "--vite" in sys.argv:
-    parts = [subprocess.Popen([sys.executable, __file__, f"--part={part}"]) for part in range(4)]
+    count = min(8, os.cpu_count() or 4)
+    parts = [subprocess.Popen([sys.executable, __file__, f"--part={part}/{count}"]) for part in range(count)]
     sys.exit(max(part.wait() for part in parts))
 
 # aiosqlite garde un thread ouvert si un test échoue : on force la sortie

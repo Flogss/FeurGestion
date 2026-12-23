@@ -16,7 +16,9 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ.pop("GROQ_API_KEY", None)
 
 from feurbot import ai, moteur, utils  # noqa: E402
-from feurbot.handlers import antiflood, chasse, erreurs, games, ia, moderation, profil  # noqa: E402
+from feurbot.handlers import (  # noqa: E402
+    antiflood, chasse, erreurs, evenements, games, ia, imposteur, moderation, proces, profil, welcome,
+)
 
 BOSS = {"id": 1111111111, "is_bot": False, "first_name": "Flo", "username": "flo"}
 HOUR, DAY = 3600, 86400
@@ -27,6 +29,7 @@ def reset(w):
     for state in (utils._cooldowns, antiflood._recent, antiflood._strikes, moderation.silenced, moderation._undone,
                   ia._threads, games._barrel, games._duels, profil._tagged, profil._sent, profil._avatars, w.session.shown,
                   chasse._hunts, chasse._answered, chasse._falls, chasse._victims, moteur._decks, moteur._drawn, moteur._auras,
+                  evenements._wild, evenements._caught, evenements._riddles, evenements._letters, welcome._greeted, proces._case, imposteur._games,
                   moteur.pulse.heard, moteur.pulse.said, erreurs.recent):
         state.clear()
     moteur.pulse.quiet_until = float("-inf")
@@ -93,6 +96,22 @@ def luck(value):
         yield
     finally:
         random.random = real
+
+
+@contextmanager
+def shorter(module, **values):
+    """Le temps d'un test, des attentes plus courtes (ou d'autres réglages du module)."""
+    real = {name: getattr(module, name) for name in values}
+    vars(module).update(values)
+    try:
+        yield
+    finally:
+        vars(module).update(real)
+
+
+def bubbles(w):
+    """Les petites bulles qui répondent à un bouton."""
+    return [call.text or "" for call in w.of("AnswerCallbackQuery")]
 
 
 def free(w, *people):

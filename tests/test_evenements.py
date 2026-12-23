@@ -1,32 +1,15 @@
 """Ce qui arrive tout seul (personnages, QUOI, intrus, cadeaux) et la collection qui va avec."""
 
 import asyncio
-import random
 import re
 import time
 from contextlib import contextmanager
 from datetime import datetime
 
-from faux_telegram import CHAT
-from outils import BOSS, luck, near
+from outils import bubbles, luck, shorter
 
 from feurbot import moteur, progression, univers, utils
 from feurbot.handlers import chasse, collection, evenements, recompenses
-
-
-@contextmanager
-def shorter(module, **values):
-    """Le temps d'un test, des attentes plus courtes."""
-    real = {name: getattr(module, name) for name in values}
-    vars(module).update(values)
-    try:
-        yield
-    finally:
-        vars(module).update(real)
-
-
-def bubbles(w):
-    return [call.text or "" for call in w.of("AnswerCallbackQuery")]
 
 
 async def crowd(w, size=3):
@@ -289,7 +272,7 @@ async def test_progression(w):
     profil._tagged.clear()  # redémarrage
     await w.say(member, "trois")
     assert not w.public(), "pas deux fois, même après un redémarrage"
-    await w.db.set_setting("couronne", {"id": member["id"], "since": int(time.time())})
+    await w.db.set_setting("couronne", {"id": member["id"], "since": int(time.time()), "won": int(time.time())})
     await w.say(member, "quatre")
     assert w.of("SetChatMemberTag")[0].tag == progression.CROWNED and not w.public()
     await w.db.set_setting("couronne", None)
@@ -331,6 +314,5 @@ async def test_tirage(w):
     for name in recompenses.PERSOS:
         if name != "danse":
             await w.db.catch(member["id"], name)
-    drawn = [await recompenses.pick(member["id"], w.db) for _ in range(400)]
-    assert drawn.count("danse") > 25, "le dernier qui manque finit par sortir"
-    assert random.random() < 1 and near(time.time(), 0) and CHAT and BOSS
+    drawn = [await recompenses.pick(member["id"], w.db) for _ in range(1000)]
+    assert drawn.count("danse") > 50, "le dernier qui manque finit par sortir (87 fois sur 1000 en moyenne, 20 sans coup de pouce)"

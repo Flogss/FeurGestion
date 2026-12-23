@@ -52,17 +52,17 @@ def crowd() -> str:
     return "\n\n".join("\n".join("".join(emoji(next(faces)) if dot == "#" else empty for dot in row) for row in block) for block in blocks)
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     """Minuscules, sans accents ni variantes d'emoji : « Énervé » et « enerve » se valent."""
     return "".join(ch for ch in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(ch) and ch != "\ufe0f")
 
 
-_INDEX = {name: _fold(f"{name} {item['titre']} {item['mots']} {item['emojis']}").split() for name, item in CREATIONS.items()}
+_INDEX = {name: fold(f"{name} {item['titre']} {item['mots']} {item['emojis']}").split() for name, item in CREATIONS.items()}
 
 
 def find(text: str) -> list[str]:
     """Créations qui répondent à la recherche : une famille (« memes »), puis un nom, un mot-clé ou un emoji."""
-    words = _fold(text).split()
+    words = fold(text).split()
     family = [name for key, item in FAMILIES.items() if words and len(words[0]) > 2 and key.startswith(words[0]) for name in item["noms"]]
     hits = [name for name, index in _INDEX.items() if all(any(known.startswith(word) for known in index) for word in words)]
     return list(dict.fromkeys(family + hits))

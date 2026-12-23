@@ -33,11 +33,14 @@ PAGES = {
     "jouer": ("Jouer", "bonk", (
         "<b>Jouer</b>\n\n"
         "Quelqu'un dit « quoi » ? Réponds <b>feur</b> avant moi : le point est à toi.\n\n"
-        "/duel <i>@pseudo</i> — au signal, le plus rapide gagne\n"
+        "/code — quatre personnages à trouver, un code par jour\n"
+        "/duel <i>@pseudo</i> — au mot FEU, le plus rapide gagne\n"
         "/roulette — une balle, six coups\n"
+        "/proces <i>en réponse</i> — le groupe juge son message\n"
+        "/imposteur — qui n'a pas le même mot ? À trois ou plus\n"
         "/flocko — ton taux, toutes les 12 h\n\n"
-        "À trois ou plus, écrivez F, E, U, R, une lettre par message."
-    ), ()),
+        "Et si vous êtes trois, écrivez F, E, U, R, une lettre par message."
+    ), (("Le code du jour", "code:jouer"),)),
     "univers": ("Univers FEUR", "feur", (
         "<b>Univers FEUR</b>\n\n"
         "/collection — les personnages que tu as attrapés\n"
@@ -79,8 +82,11 @@ ADMIN = (
 )
 # /help <commande> : ce que le menu n'a pas la place de dire
 DETAILS = {
-    "duel": "Réponds à quelqu'un avec /duel. S'il accepte, attends le signal : le premier qui tire gagne, l'autre se tait 1 min.",
-    "roulette": "Un seul barillet pour tout le groupe : six coups, une balle. Plus il se vide, plus c'est risqué.",
+    "code": "Quatre personnages cachés parmi huit, les mêmes pour tout le monde, cinq essais. 🎯 bien placé, 👀 mal placé, ❌ absent. Personne ne te voit jouer. Le premier du groupe qui trouve gagne un rare.",
+    "duel": "Réponds à quelqu'un avec /duel. S'il accepte, ne tire qu'au mot FEU : avant, c'est perdu. L'autre se tait 1 min. Le vainqueur prend la couronne si elle est en jeu, et la perd s'il fuit ou ne se bat plus pendant trois jours.",
+    "roulette": "Un seul barillet pour tout le groupe : six coups, une balle. Plus il se vide, plus c'est risqué, et survivre à la fin rapporte un personnage.",
+    "proces": "Réponds à un message avec /proces, et un motif si tu veux. QUOI défend, FEUR accuse, vous votez. Coupable : un clown sur ses cinq prochains messages. Innocent : c'est toi qui le prends.",
+    "imposteur": "De 3 à 10. Tout le monde reçoit le même mot, sauf une personne, qui ne le sait pas. Un indice d'un mot chacun à son tour, puis vous votez.",
     "flocko": "Un tirage de 0 à 100 % toutes les 12 h. Ton record reste à vie.",
     "collection": "40 personnages, dont 6 rares, plus le Mega FEUR. Ils passent dans le groupe, se gagnent en jouant, ou s'échangent avec /donner.",
     "donner": "Réponds à quelqu'un avec /donner et choisis un double. Cinq par jour, et tu gardes toujours ton dernier exemplaire.",

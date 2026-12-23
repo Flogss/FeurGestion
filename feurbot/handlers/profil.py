@@ -5,6 +5,7 @@ import logging
 import math
 import random
 import time
+from html import escape
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError
@@ -21,9 +22,14 @@ from aiogram.types import (
 from ..config import Config
 from ..db import Database, full_name
 from ..filters import IsMember
+from ..moteur import give_aura
 from ..progression import CROWNED, TITLES, title_of
 from ..targets import Target, reply_error, resolve_target
+from ..univers import CREATIONS
 from ..utils import PREFIXES, format_duration, on_cooldown, too_fast, whisper
+from .games import crown, settle_crown
+from .recompenses import gift, progress
+from .reglages import is_on
 
 log = logging.getLogger(__name__)
 
@@ -52,15 +58,46 @@ _sent: dict[tuple, str] = {}  # image déjà envoyée pour un contenu donné : o
 # --- Flocko ---
 
 
+# Les tirages qui méritent plus qu'un nombre : (visage du sticker ou rien, phrase)
+SPECIAL = {
+    0: ("vent", "Zéro. Même le hasard ne veut pas de toi."),
+    1: (None, "Un. C'est peu, mais c'est honnête."),
+    42: (None, "La réponse à tout. Sauf à « quoi »."),
+    50: (None, "Pile au milieu. Quel courage."),
+    67: (None, "Six. Seven."),
+    69: (None, "Nice."),
+    99: ("chargement", "Ça bloque à 99 depuis 2019."),
+    100: ("legende", "Le maximum. Prends une capture, ça n'arrivera plus."),
+}
+
+
 @router.message(Command("flocko", prefix=PREFIXES, ignore_case=True), IsMember())
-async def cmd_flocko(message: Message, db: Database) -> None:
-    value = random.randint(0, 100)
-    if await db.save_flocko(message.from_user.id, value, ROLL_EVERY):
-        await message.reply(f"🎯 <b>{value} %</b>")
+async def cmd_flocko(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
+    user, value = message.from_user, random.randint(0, 100)
+    before, best = await db.get_flocko(user.id), await db.board("flocko", 0, 1)
+    if not await db.save_flocko(user.id, value, ROLL_EVERY):
+        row = await db.get_flocko(user.id)
+        remaining = format_duration(max(1, row["last_at"] + ROLL_EVERY - int(time.time())))
+        await message.reply(f"🎯 <b>{row['last']} %</b> · ⏳ {remaining}")
         return
-    row = await db.get_flocko(message.from_user.id)
-    remaining = format_duration(max(1, row["last_at"] + ROLL_EVERY - int(time.time())))
-    await message.reply(f"🎯 <b>{row['last']} %</b> · ⏳ {remaining}")
+    note = ""
+    if best and value > best[0]["value"]:
+        note = " · 👑 record du groupe"
+    elif before and value > before["best"]:
+        note = " · 📈 ton record"
+    face, phrase = SPECIAL.get(value, (None, None))
+    twin = None if phrase else await db.same_flocko(user.id, value)
+    if twin:
+        phrase = f"Comme {escape(twin)} aujourd'hui. Vous êtes liés, maintenant."
+    await message.reply(f"🎯 <b>{value} %</b>{note}" + (f"\n{phrase}" if phrase else ""))
+    if face and await is_on(db, "animations"):
+        await message.answer_sticker(CREATIONS[face]["sticker"])
+    if value == 100:
+        give_aura(user.id, "🏆", 10, 24 * 3600)
+        await gift(user.id, "100 % au /flocko.", bot, db, cfg, rare=True)
+    elif value == 0:
+        await db.bump(user.id, "flocko0")
+    await progress(Target.from_user(user), bot, db, cfg)
 
 
 # --- Titres ---
@@ -70,7 +107,7 @@ async def update_title(message: Message, bot: Bot, db: Database, cfg: Config) ->
     """Affiche le titre à côté du nom. Une étiquette mise à la main n'est jamais remplacée."""
     user, points = message.from_user, db.points_of(message.from_user.id) or 0
     earned, _ = title_of(points)
-    crowned = (await db.get_setting("couronne") or {}).get("id") == user.id
+    crowned = (await crown(db) or {}).get("id") == user.id
     title = CROWNED if crowned else earned
     known = _tagged.get(user.id)
     if known == title:
@@ -188,6 +225,7 @@ async def _keyboard(tab: str, page: int, pages: int, db: Database) -> InlineKeyb
 
 async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | str, InlineKeyboardMarkup, tuple] | None:
     """(image ou file_id déjà envoyé, boutons, signature), ou None si le classement est vide."""
+    await settle_crown(db)
     size = await db.board_size(tab)
     if not size:
         return None

@@ -832,6 +832,15 @@ class Database:
         await self.conn.commit()
         return cur.rowcount > 0
 
+    async def same_flocko(self, user_id: int, value: int) -> str | None:
+        """Prénom de quelqu'un d'autre qui a tiré ce même nombre depuis hier à cette heure."""
+        async with self.conn.execute(
+            "SELECT u.first_name FROM tirages t JOIN users u ON u.user_id = t.user_id WHERE t.value = ? AND t.user_id != ? AND t.at > ? ORDER BY t.at DESC",
+            (value, user_id, int(time.time()) - 86400),
+        ) as cur:
+            row = await cur.fetchone()
+        return row["first_name"] if row else None
+
     # --- Extraits Deezer ---
 
     async def get_deezer_audio(self, track_id: int) -> str | None:

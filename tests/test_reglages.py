@@ -77,8 +77,9 @@ async def test_reglages_silence_et_personnages(w):
     member = await w.person()
     await w.say(BOSS, "/reglages")
     await w.press(BOSS, "Silence")
+    assert "🔊 Reprendre la parole" in w.buttons()
     await w.say(member, "quoi")
-    assert not w.public() and not w.reactions() and "🔊 Reprendre la parole" in w.buttons()
+    assert not w.public() and not w.reactions()
     await w.press(BOSS, "Reprendre")
     with luck(0.9):
         await w.say(member, "quoi")
