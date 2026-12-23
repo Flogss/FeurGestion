@@ -8,7 +8,7 @@ from aiogram.types import Message
 
 from ..config import Config
 from ..db import Database, full_name
-from ..filters import IsAdmin, IsStaff
+from ..filters import IsStaff, is_staff
 from ..targets import Target, reply_error, resolve_target
 from ..utils import (
     ACTION_LABELS,
@@ -18,9 +18,12 @@ from ..utils import (
     format_duration,
     mention,
     shorten,
+    whisper,
 )
+from .moderation import gestures
 
 router = Router(name="info")
+
 
 def describe_status(member, cfg: Config) -> str:
     status = member.status
@@ -31,13 +34,13 @@ def describe_status(member, cfg: Config) -> str:
     if status == ChatMemberStatus.MEMBER:
         return "✅ Membre"
     if status == ChatMemberStatus.LEFT:
-        return "🏠 Pas dans le groupe"
+        return "👢 Pas dans le groupe"
 
     until = member.until_date
     end = " définitivement" if until is None or until.timestamp() <= 0 else f" jusqu'au {format_date(until, cfg)}"
     if status == ChatMemberStatus.KICKED:
         return f"⛔️ Banni{end}"
-    text = ("🤫 Mute" if not member.can_send_messages else "⚠️ Restreint") + end
+    text = ("🔇 Mute" if not member.can_send_messages else "⚠️ Restreint") + end
     if not member.is_member:
         text += " (pas dans le groupe)"
     return text
@@ -119,31 +122,33 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
     role = "👑 Admin du bot" if target.id in cfg.admin_ids else "🛡 Modo" if await db.is_mod(target.id) else None
     pseudo = f"@{escape(target.username)}" if target.username else "sans pseudo"
     summary = [
-        f"<b>🙂 {target.mention}</b> · {pseudo} · <code>{target.id}</code>",
-        " · ".join(part for part in ("🖥 Bot" if is_bot else None, role, status) if part),
-        f"💬 Messages : <b>{row['message_count'] if row else 0}</b> · dernier : {format_date(row['last_seen'], cfg) if row else '—'}",
-        f"⛔️ Bans : <b>{counts.get('ban', 0)}</b> · 🤫 Mutes : <b>{counts.get('mute', 0)}</b> · "
-        f"🚫 Kicks : <b>{counts.get('kick', 0)}</b> · ⚠️ Warns : <b>{warns}</b>",
+        f"<b>👤 {target.mention}</b> · {pseudo} · <code>{target.id}</code>",
+        " · ".join(part for part in ("🤖 Bot" if is_bot else None, role, status) if part),
+        f"💬 <b>{row['message_count'] if row else 0}</b> messages · dernier : {format_date(row['last_seen'], cfg) if row else '—'}",
+        f"⛔️ <b>{counts.get('ban', 0)}</b> bans · 🔇 <b>{counts.get('mute', 0)}</b> mutes · "
+        f"👢 <b>{counts.get('kick', 0)}</b> kicks · ⚠️ <b>{warns}</b> warns",
     ]
     details = [
         f"Vu la 1re fois : {format_date(row['first_seen'], cfg) if row else '—'}",
         f"Dernière arrivée : {format_date(last_join['created_at'], cfg) if last_join else '—'}",
-        f"Warns reçus au total : {counts.get('warn', 0)}",
     ]
     if history:
-        details += ["", "<b>⌛ Historique</b>"]
+        details += ["", "<b>⏱ Historique</b>"]
         details += ["• " + " — ".join(_entry(entry, cfg, admins)) for entry in history]
     if names:
-        details += ["", "<b>✏️ Historique des pseudos</b>"]
+        details += ["", "<b>👤 Pseudos</b>"]
         details += _period_lines(
             _periods(names, "username"), lambda u: f"@{escape(u)}" if u else "<i>sans pseudo</i>", cfg
         )
         name_periods = _periods(names, "full_name")
         if len(name_periods) > 1:
-            details += ["", "<b>🚫 Historique des noms</b>"]
+            details += ["", "<b>✏️ Noms</b>"]
             details += _period_lines(name_periods, escape, cfg)
 
-    await message.reply("\n".join(summary) + "\n" + expandable(details))
+    keyboard = None
+    if target.id != bot.id and not await is_staff(target.id, cfg, db):
+        keyboard = gestures(target.id, ("warn", "mute24"), ("mute", "ban"), ("free",))
+    await whisper(message, "\n".join(summary) + "\n" + expandable(details), keyboard)
 
 
 @router.message(Command("logs", prefix=PREFIXES, ignore_case=True), IsStaff())
@@ -152,7 +157,7 @@ async def cmd_logs(message: Message, command: CommandObject, db: Database, cfg: 
     limit = max(1, min(int(arg), 100)) if arg.isdigit() else 15
     rows = await db.recent_sanctions(limit)
     if not rows:
-        await message.reply("✉️ Aucune sanction.")
+        await whisper(message, "🛡 Aucune sanction.")
         return
 
     admins = await _admin_names(db, rows)
@@ -162,19 +167,4 @@ async def cmd_logs(message: Message, command: CommandObject, db: Database, cfg: 
         entry = _entry(row, cfg, admins)
         entry.insert(2, f"{who} (<code>{row['user_id']}</code>)")
         lines.append("• " + " — ".join(entry))
-    await message.reply(f"<b>🔖 Dernières sanctions</b> · {len(rows)}\n" + expandable(lines))
-
-
-@router.message(Command("sangmata", prefix=PREFIXES, ignore_case=True), IsAdmin())
-async def cmd_sangmata(message: Message, command: CommandObject, db: Database) -> None:
-    arg = (command.args or "").strip().lower()
-    if arg in ("on", "off"):
-        await db.set_setting("sangmata", arg == "on")
-        await message.reply(
-            "🔍 Annonces de pseudo activées" if arg == "on" else "🤫 Annonces de pseudo désactivées"
-        )
-        return
-    state = "activées ✅" if await db.get_setting("sangmata", False) else "désactivées ⛔️"
-    await message.reply(
-        f"🔍 Annonces de pseudo : {state}"
-    )
+    await whisper(message, f"<b>🛡 Dernières sanctions</b> · {len(rows)}\n" + expandable(lines))

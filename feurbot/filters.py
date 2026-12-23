@@ -1,9 +1,12 @@
+from aiogram import Bot
 from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Filter
 from aiogram.types import ChatMemberUpdated, Message
 
 from .config import Config
 from .db import Database
+from .utils import in_chat
 
 
 class IsAdmin(Filter):
@@ -30,10 +33,20 @@ class IsStaff(Filter):
 
 
 class IsMember(Filter):
-    """N'importe qui, dans le groupe géré ou en privé avec le bot (commandes publiques)."""
+    """Membre du groupe : dans le groupe, ou en privé si Telegram confirme qu'il en fait partie.
 
-    async def __call__(self, message: Message, cfg: Config) -> bool:
-        return message.chat.id == cfg.chat_id or message.chat.type == ChatType.PRIVATE
+    Sans ça, n'importe qui lirait les notes et les classements en privé, et viderait le quota d'IA.
+    """
+
+    async def __call__(self, message: Message, bot: Bot, cfg: Config) -> bool:
+        if message.chat.id == cfg.chat_id:
+            return True
+        if message.chat.type != ChatType.PRIVATE or not message.from_user:
+            return False
+        try:
+            return in_chat(await bot.get_chat_member(cfg.chat_id, message.from_user.id))
+        except TelegramAPIError:
+            return False
 
 
 class InManagedChat(Filter):

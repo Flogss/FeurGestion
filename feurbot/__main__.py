@@ -12,11 +12,11 @@ from .app import build_dispatcher
 from .commands import sync_commands
 from .config import Config, load_config
 from .db import Database
-from .handlers import backup, events, memory, resume
+from .handlers import backup, events, resume
+from .middlewares import RetryMiddleware
 from .premium import PremiumEmojiMiddleware
 
 log = logging.getLogger("feurbot")
-
 
 _background: set[asyncio.Task] = set()
 
@@ -28,9 +28,8 @@ async def on_startup(bot: Bot, cfg: Config, db: Database) -> None:
     log.info("Base %s : %s", db.path, ", ".join(f"{count} {table}" for table, count in stats.items()))
     await events.check_bot_rights(bot, cfg)
     await sync_commands(bot, cfg, db)
-    loops = (memory.birthday_loop(bot, db, cfg), backup.backup_loop(bot, db, cfg), resume.summary_loop(bot, db, cfg))
-    for loop in loops:
-        task = asyncio.create_task(loop)
+    for loop in (backup.backup_loop, resume.poll_loop, resume.summary_loop):
+        task = asyncio.create_task(loop(bot, db, cfg))
         _background.add(task)
         task.add_done_callback(_background.discard)
 
@@ -57,8 +56,8 @@ async def main() -> None:
         session=session,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True),
     )
-    # Emoji premium (catalogue du site) dans tous les messages envoyés
-    bot.session.middleware(PremiumEmojiMiddleware())
+    bot.session.middleware(RetryMiddleware())
+    bot.session.middleware(PremiumEmojiMiddleware())  # emojis de la marque dans tous les messages envoyés
     dp = build_dispatcher(cfg, db)
     dp.startup.register(on_startup)
     dp.shutdown.register(on_shutdown)

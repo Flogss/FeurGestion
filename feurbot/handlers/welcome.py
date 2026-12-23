@@ -105,9 +105,18 @@ def pick_text(texts: list[str]) -> str:
 
 async def greet(user: User, bot: Bot, db: Database, cfg: Config) -> None:
     conf = await get_welcome(db)
-    if conf["enabled"]:
-        text = await render(pick_text(conf["texts"]), user, bot, cfg)
-        await send_content(bot, cfg.chat_id, text, conf["media_type"], conf["media_id"], reply_markup=_markup(conf))
+    if not conf["enabled"]:
+        return
+    text = await render(pick_text(conf["texts"]), user, bot, cfg)
+    sent = await send_content(bot, cfg.chat_id, text, conf["media_type"], conf["media_id"], reply_markup=_markup(conf))
+    # Un seul accueil à la fois dans le chat : le nouveau remplace le précédent
+    previous = await db.get_setting("last_welcome", [])
+    await db.set_setting("last_welcome", [message.message_id for message in sent])
+    if previous:
+        try:
+            await bot.delete_messages(cfg.chat_id, previous)
+        except TelegramBadRequest as exc:
+            log.info("Ancien accueil non effacé : %s", exc.message)
 
 
 async def _preview(message: Message, conf: dict, text: str, bot: Bot, cfg: Config) -> None:

@@ -5,7 +5,7 @@ import logging
 import os
 import sqlite3
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
@@ -16,7 +16,7 @@ from aiogram.types import BufferedInputFile, Message
 from ..config import Config
 from ..db import Database
 from ..filters import IsAdmin
-from ..utils import PREFIXES
+from ..utils import PREFIXES, every_day, whisper
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ REQUIRED_TABLES = {"users", "actions", "settings"}
 
 
 def _summary(stats: dict[str, int]) -> str:
-    return f"🙂 {stats['users']} · 🛡 {stats['actions']} · ⚠️ {stats['warns']} · 💡 {stats['flocko']} · 🔖 {stats['quotes']}"
+    return f"👤 {stats['users']} · 🛡 {stats['actions']} · 🎯 {stats['flocko']} · 📌 {stats['snippets']}"
 
 
 async def send_backup(bot: Bot, db: Database, cfg: Config, chat_id: int, silent: bool) -> None:
@@ -36,23 +36,15 @@ async def send_backup(bot: Bot, db: Database, cfg: Config, chat_id: int, silent:
         await db.snapshot(path)
         data = await asyncio.to_thread(lambda: open(path, "rb").read())
     name = f"feurbot-{datetime.now(cfg.tz):%Y-%m-%d-%Hh%M}.db"
-    caption = f"🔖 {name}\n{_summary(await db.stats())}"
+    caption = f"💾 {name}\n{_summary(await db.stats())}"
     await bot.send_document(chat_id, BufferedInputFile(data, name), caption=caption, disable_notification=silent)
 
 
 async def backup_loop(bot: Bot, db: Database, cfg: Config) -> None:
-    """Tourne en fond : une sauvegarde silencieuse chaque nuit dans la conversation privée de l'admin."""
-    while True:
-        now = datetime.now(cfg.tz)
-        next_run = now.replace(hour=BACKUP_HOUR, minute=0, second=0, microsecond=0)
-        if next_run <= now:
-            next_run += timedelta(days=1)
-        await asyncio.sleep((next_run - now).total_seconds())
-        try:
-            await send_backup(bot, db, cfg, cfg.log_chat_id or min(cfg.admin_ids), silent=True)
-            log.info("Sauvegarde nocturne envoyée")
-        except Exception:
-            log.exception("Échec de la sauvegarde nocturne")
+    """Une sauvegarde silencieuse chaque nuit dans la conversation privée de l'admin."""
+    await every_day(
+        BACKUP_HOUR, cfg, lambda: send_backup(bot, db, cfg, cfg.log_chat_id or min(cfg.admin_ids), silent=True)
+    )
 
 
 @router.message(Command("backup", "sauvegarde", prefix=PREFIXES, ignore_case=True), IsAdmin())
@@ -60,10 +52,10 @@ async def cmd_backup(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     try:
         await send_backup(bot, db, cfg, message.from_user.id, silent=False)
     except TelegramAPIError:
-        await message.reply("❌ Envoie-moi /start en privé d'abord.")
+        await whisper(message, "❌ Envoie-moi /start en privé d'abord.")
         return
     if message.chat.type != ChatType.PRIVATE:
-        await message.reply("🔖 Envoyée en privé")
+        await whisper(message, "💾 Envoyée en privé")
 
 
 def _is_backup(path: str) -> bool:

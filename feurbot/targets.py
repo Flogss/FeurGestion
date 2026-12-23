@@ -8,10 +8,9 @@ from aiogram.types import Message, ReactionTypeEmoji, User
 
 from .config import Config
 from .db import Database, full_name
-from .utils import mention
+from .utils import mention, whisper
 
-
-# Erreur spéciale : @pseudo jamais vu. Pas de message, juste une réaction ❓ sur la commande.
+# Erreur spéciale : @pseudo jamais vu. Pas de message, juste une réaction 🤷 sur la commande.
 UNKNOWN_USER = "unknown-user"
 
 
@@ -23,7 +22,7 @@ async def reply_error(message: Message, error: str | None, usage: str | None = N
             pass
         return
     if error or usage:
-        await message.reply(error or usage)
+        await whisper(message, error or usage)
 
 
 @dataclass
@@ -56,6 +55,16 @@ class Target:
         return f"{self.mention} (<code>{self.id}</code>){handle}"
 
 
+async def target_from_id(user_id: int, bot: Bot, db: Database, cfg: Config) -> Target:
+    row = await db.get_user(user_id)
+    if row:
+        return Target.from_row(row)
+    try:
+        return Target.from_user((await bot.get_chat_member(cfg.chat_id, user_id)).user)
+    except TelegramAPIError:
+        return Target(user_id)
+
+
 async def resolve_target(
     message: Message, args: str, bot: Bot, db: Database, cfg: Config
 ) -> tuple[Target | None, str, str | None]:
@@ -82,15 +91,7 @@ async def resolve_target(
         return Target.from_row(row), rest, None
 
     if first.isdigit() and len(first) >= 5:
-        user_id = int(first)
-        row = await db.get_user(user_id)
-        if row:
-            return Target.from_row(row), rest, None
-        try:
-            member = await bot.get_chat_member(cfg.chat_id, user_id)
-            return Target.from_user(member.user), rest, None
-        except TelegramAPIError:
-            return Target(user_id), rest, None
+        return await target_from_id(int(first), bot, db, cfg), rest, None
 
     reply = message.reply_to_message
     if (

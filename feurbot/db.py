@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS warns (
 );
 CREATE INDEX IF NOT EXISTS idx_warns_user ON warns(user_id);
 
--- Notes (#nom) et filtres (réponses automatiques), même format
+-- Notes (#nom)
 CREATE TABLE IF NOT EXISTS snippets (
     kind       TEXT NOT NULL,
     name       TEXT NOT NULL COLLATE NOCASE,
@@ -70,35 +70,18 @@ CREATE TABLE IF NOT EXISTS snippets (
     PRIMARY KEY (kind, name)
 );
 
--- Nombre de « quoi » dits par personne (le feurboard)
+-- Nombre de « quoi » dits par personne
 CREATE TABLE IF NOT EXISTS feur_stats (
     user_id INTEGER PRIMARY KEY,
     count   INTEGER NOT NULL DEFAULT 0
 );
 
--- Messages par personne et par jour (pour .top)
+-- Messages par personne et par jour (pour /top)
 CREATE TABLE IF NOT EXISTS activity (
     user_id INTEGER NOT NULL,
     day     TEXT NOT NULL,
     count   INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, day)
-);
-
--- Le livre d'or (.citer / .citation)
-CREATE TABLE IF NOT EXISTS quotes (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL,
-    author_name TEXT NOT NULL,
-    text        TEXT NOT NULL,
-    said_at     INTEGER NOT NULL,
-    message_id  INTEGER UNIQUE,
-    saved_by    INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS birthdays (
-    user_id INTEGER PRIMARY KEY,
-    day     INTEGER NOT NULL,
-    month   INTEGER NOT NULL
 );
 
 -- /flocko : dernier tirage et meilleur score de chacun (le classement ne se remet jamais à zéro)
@@ -117,7 +100,7 @@ CREATE TABLE IF NOT EXISTS deezer_audio (
     file_id  TEXT NOT NULL
 );
 
--- Messages du groupe en attente du prochain résumé (effacés une fois résumés)
+-- Messages du groupe, gardés 48 h pour le résumé, /quoi et le contexte de l'IA
 CREATE TABLE IF NOT EXISTS chat_log (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -133,11 +116,6 @@ CREATE TABLE IF NOT EXISTS mods (
     added_at INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS afk (
-    user_id INTEGER PRIMARY KEY,
-    reason  TEXT,
-    since   INTEGER NOT NULL
-);
 """
 
 SANCTIONS = ("ban", "unban", "mute", "unmute", "kick")
@@ -155,9 +133,8 @@ class Database:
         # Caches mémoire : la plupart des messages ne touchent plus du tout la base
         self._settings: dict[str, str | None] = {}
         self._seen: dict[int, tuple[str | None, str | None, str | None]] = {}
-        self._filters: list[aiosqlite.Row] | None = None
-        self._afk: set[int] = set()
         self._mods: set[int] = set()
+        self._messages: dict[int, int] = {}  # messages écrits par personne (titres, videur)
 
     def today(self, offset_days: int = 0) -> str:
         """Date du jour (fuseau du groupe) au format AAAA-MM-JJ."""
@@ -174,8 +151,6 @@ class Database:
         await self.conn.execute("PRAGMA temp_store=MEMORY")
         await self.conn.executescript(SCHEMA)
         await self.conn.commit()
-        async with self.conn.execute("SELECT user_id FROM afk") as cur:
-            self._afk = {row["user_id"] for row in await cur.fetchall()}
         async with self.conn.execute("SELECT user_id FROM mods") as cur:
             self._mods = {row["user_id"] for row in await cur.fetchall()}
 
@@ -186,7 +161,7 @@ class Database:
     async def stats(self) -> dict[str, int]:
         """Combien de lignes dans les tables principales (pour vérifier que rien n'a disparu)."""
         counts = {}
-        for table in ("users", "actions", "warns", "flocko", "quotes", "settings"):
+        for table in ("users", "actions", "warns", "flocko", "snippets", "settings"):
             async with self.conn.execute(f"SELECT COUNT(*) AS n FROM {table}") as cur:
                 counts[table] = (await cur.fetchone())["n"]
         return counts
@@ -206,7 +181,7 @@ class Database:
         os.replace(source, self.path)
         self._settings.clear()
         self._seen.clear()
-        self._filters = None
+        self._messages.clear()
         await self.connect()
 
     # --- Utilisateurs ---
@@ -224,6 +199,7 @@ class Database:
         if self._seen.get(user.id) == identity:
             # Déjà connu et rien n'a changé : seulement les compteurs, et rien du tout s'il n'a pas écrit
             if active:
+                self._messages[user.id] += 1
                 await self.conn.execute(
                     "UPDATE users SET last_seen = ?, message_count = message_count + 1 WHERE user_id = ?",
                     (now, user.id),
@@ -233,6 +209,7 @@ class Database:
             return None
 
         existing = await self.get_user(user.id)
+        self._messages[user.id] = (existing["message_count"] if existing else 0) + (1 if active else 0)
         change = None
         if existing is not None:
             old_name = full_name(existing["first_name"], existing["last_name"])
@@ -341,6 +318,11 @@ class Database:
         await self.conn.commit()
         return cur.lastrowid
 
+    async def set_duration(self, action_id: int, duration: int | None, until: int | None) -> None:
+        """Mute ajusté après coup avec les boutons 1 h / 24 h / 7 j."""
+        await self.conn.execute("UPDATE actions SET duration = ?, until = ? WHERE id = ?", (duration, until, action_id))
+        await self.conn.commit()
+
     async def get_action(self, action_id: int) -> aiosqlite.Row | None:
         async with self.conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)) as cur:
             return await cur.fetchone()
@@ -424,12 +406,7 @@ class Database:
         await self.conn.commit()
         return cur.rowcount > 0
 
-    async def clear_warns(self, user_id: int) -> int:
-        cur = await self.conn.execute("DELETE FROM warns WHERE user_id = ?", (user_id,))
-        await self.conn.commit()
-        return cur.rowcount
-
-    # --- Notes et filtres ---
+    # --- Notes ---
 
     async def save_snippet(
         self, kind: str, name: str, text: str | None, media_type: str | None, file_id: str | None, author: int
@@ -445,8 +422,6 @@ class Database:
             (kind, name.lower(), text, media_type, file_id, author, int(time.time())),
         )
         await self.conn.commit()
-        if kind == "filter":
-            self._filters = None
 
     async def get_snippet(self, kind: str, name: str) -> aiosqlite.Row | None:
         async with self.conn.execute(
@@ -455,44 +430,13 @@ class Database:
             return await cur.fetchone()
 
     async def list_snippets(self, kind: str) -> list[aiosqlite.Row]:
-        if kind == "filter" and self._filters is not None:
-            return self._filters  # relus à chaque message : gardés en mémoire
         async with self.conn.execute("SELECT * FROM snippets WHERE kind = ? ORDER BY name", (kind,)) as cur:
-            rows = list(await cur.fetchall())
-        if kind == "filter":
-            self._filters = rows
-        return rows
+            return list(await cur.fetchall())
 
     async def delete_snippet(self, kind: str, name: str) -> bool:
         cur = await self.conn.execute("DELETE FROM snippets WHERE kind = ? AND name = ?", (kind, name.lower()))
         await self.conn.commit()
-        if kind == "filter":
-            self._filters = None
         return cur.rowcount > 0
-
-    # --- AFK ---
-
-    async def set_afk(self, user_id: int, reason: str | None) -> None:
-        await self.conn.execute(
-            "INSERT OR REPLACE INTO afk(user_id, reason, since) VALUES (?, ?, ?)",
-            (user_id, reason, int(time.time())),
-        )
-        await self.conn.commit()
-        self._afk.add(user_id)
-
-    async def get_afk(self, user_id: int) -> aiosqlite.Row | None:
-        if user_id not in self._afk:
-            return None
-        async with self.conn.execute("SELECT * FROM afk WHERE user_id = ?", (user_id,)) as cur:
-            return await cur.fetchone()
-
-    async def clear_afk(self, user_id: int) -> aiosqlite.Row | None:
-        row = await self.get_afk(user_id)
-        if row:
-            await self.conn.execute("DELETE FROM afk WHERE user_id = ?", (user_id,))
-            await self.conn.commit()
-        self._afk.discard(user_id)
-        return row
 
     # --- Modos ---
 
@@ -511,6 +455,13 @@ class Database:
         self._mods.discard(user_id)
         return cur.rowcount > 0
 
+    def messages_of(self, user_id: int) -> int | None:
+        """Messages écrits depuis toujours ; None si la personne n'a pas encore été vue depuis le démarrage."""
+        return self._messages.get(user_id)
+
+    def mod_ids(self) -> set[int]:
+        return set(self._mods)
+
     async def is_mod(self, user_id: int) -> bool:
         return user_id in self._mods
 
@@ -524,14 +475,6 @@ class Database:
         ) as cur:
             return list(await cur.fetchall())
 
-    async def active_users(self, days: int = 7) -> list[int]:
-        """Humains qui ont écrit dans les `days` derniers jours."""
-        since = int(time.time()) - days * 86400
-        async with self.conn.execute(
-            "SELECT user_id FROM users WHERE last_seen >= ? AND is_bot = 0 ORDER BY user_id", (since,)
-        ) as cur:
-            return [row["user_id"] for row in await cur.fetchall()]
-
     # --- Feurboard ---
 
     async def add_feur(self, user_id: int) -> int:
@@ -543,109 +486,8 @@ class Database:
             (user_id,),
         )
         await self.conn.commit()
-        return await self.feur_count(user_id)
-
-    async def feur_count(self, user_id: int) -> int:
         async with self.conn.execute("SELECT count FROM feur_stats WHERE user_id = ?", (user_id,)) as cur:
-            row = await cur.fetchone()
-        return row["count"] if row else 0
-
-    async def feur_board(self, limit: int = 10) -> list[aiosqlite.Row]:
-        async with self.conn.execute(
-            """
-            SELECT f.user_id, f.count, u.first_name, u.last_name
-            FROM feur_stats f LEFT JOIN users u ON u.user_id = f.user_id
-            ORDER BY f.count DESC LIMIT ?
-            """,
-            (limit,),
-        ) as cur:
-            return list(await cur.fetchall())
-
-    # --- Activité (.top) ---
-
-    async def top_talkers(self, days: int = 7, limit: int = 10) -> list[aiosqlite.Row]:
-        async with self.conn.execute(
-            """
-            SELECT a.user_id, SUM(a.count) AS total, u.first_name, u.last_name
-            FROM activity a LEFT JOIN users u ON u.user_id = a.user_id
-            WHERE a.day >= ? GROUP BY a.user_id ORDER BY total DESC LIMIT ?
-            """,
-            (self.today(-(days - 1)), limit),
-        ) as cur:
-            return list(await cur.fetchall())
-
-    async def ghost(self, days: int = 7) -> aiosqlite.Row | None:
-        """La personne vue ce mois-ci qui a le moins parlé ces `days` derniers jours."""
-        async with self.conn.execute(
-            """
-            SELECT u.user_id, u.first_name, u.last_name,
-                   COALESCE((SELECT SUM(a.count) FROM activity a WHERE a.user_id = u.user_id AND a.day >= ?), 0) AS total
-            FROM users u WHERE u.is_bot = 0 AND u.last_seen >= ?
-            ORDER BY total ASC, u.last_seen ASC LIMIT 1
-            """,
-            (self.today(-(days - 1)), int(time.time()) - 30 * 86400),
-        ) as cur:
-            return await cur.fetchone()
-
-    # --- Citations ---
-
-    async def add_quote(
-        self, user_id: int, author_name: str, text: str, said_at: int, message_id: int, saved_by: int
-    ) -> int | None:
-        """Retourne le numéro de la citation, ou None si ce message est déjà cité."""
-        cur = await self.conn.execute(
-            """
-            INSERT OR IGNORE INTO quotes(user_id, author_name, text, said_at, message_id, saved_by)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (user_id, author_name, text, said_at, message_id, saved_by),
-        )
-        await self.conn.commit()
-        return cur.lastrowid if cur.rowcount else None
-
-    async def random_quote(self, user_id: int | None = None) -> aiosqlite.Row | None:
-        query = "SELECT * FROM quotes" + (" WHERE user_id = ?" if user_id else "") + " ORDER BY RANDOM() LIMIT 1"
-        async with self.conn.execute(query, (user_id,) if user_id else ()) as cur:
-            return await cur.fetchone()
-
-    async def get_quote(self, quote_id: int) -> aiosqlite.Row | None:
-        async with self.conn.execute("SELECT * FROM quotes WHERE id = ?", (quote_id,)) as cur:
-            return await cur.fetchone()
-
-    async def delete_quote(self, quote_id: int) -> bool:
-        cur = await self.conn.execute("DELETE FROM quotes WHERE id = ?", (quote_id,))
-        await self.conn.commit()
-        return cur.rowcount > 0
-
-    async def count_quotes(self) -> int:
-        async with self.conn.execute("SELECT COUNT(*) AS n FROM quotes") as cur:
-            return (await cur.fetchone())["n"]
-
-    # --- Anniversaires ---
-
-    async def set_birthday(self, user_id: int, day: int, month: int) -> None:
-        await self.conn.execute(
-            "INSERT OR REPLACE INTO birthdays(user_id, day, month) VALUES (?, ?, ?)", (user_id, day, month)
-        )
-        await self.conn.commit()
-
-    async def get_birthday(self, user_id: int) -> aiosqlite.Row | None:
-        async with self.conn.execute("SELECT * FROM birthdays WHERE user_id = ?", (user_id,)) as cur:
-            return await cur.fetchone()
-
-    async def delete_birthday(self, user_id: int) -> bool:
-        cur = await self.conn.execute("DELETE FROM birthdays WHERE user_id = ?", (user_id,))
-        await self.conn.commit()
-        return cur.rowcount > 0
-
-    async def all_birthdays(self) -> list[aiosqlite.Row]:
-        async with self.conn.execute(
-            """
-            SELECT b.*, u.first_name, u.last_name
-            FROM birthdays b LEFT JOIN users u ON u.user_id = b.user_id
-            """
-        ) as cur:
-            return list(await cur.fetchall())
+            return (await cur.fetchone())["count"]
 
     # --- Flocko ---
 
@@ -671,30 +513,6 @@ class Database:
         await self.conn.commit()
         return await self.get_flocko(user_id)
 
-    async def flocko_board(self, offset: int, limit: int) -> list[aiosqlite.Row]:
-        async with self.conn.execute(
-            """
-            SELECT f.*, u.first_name, u.last_name FROM flocko f LEFT JOIN users u ON u.user_id = f.user_id
-            ORDER BY f.best DESC, f.best_at ASC LIMIT ? OFFSET ?
-            """,
-            (limit, offset),
-        ) as cur:
-            return list(await cur.fetchall())
-
-    async def flocko_players(self) -> int:
-        async with self.conn.execute("SELECT COUNT(*) AS n FROM flocko") as cur:
-            return (await cur.fetchone())["n"]
-
-    async def flocko_rank(self, user_id: int) -> int | None:
-        row = await self.get_flocko(user_id)
-        if row is None:
-            return None
-        async with self.conn.execute(
-            "SELECT COUNT(*) AS n FROM flocko WHERE best > ? OR (best = ? AND best_at < ?)",
-            (row["best"], row["best"], row["best_at"]),
-        ) as cur:
-            return (await cur.fetchone())["n"] + 1
-
     # --- Extraits Deezer ---
 
     async def get_deezer_audio(self, track_id: int) -> str | None:
@@ -717,13 +535,50 @@ class Database:
         )
         await self.conn.commit()
 
-    async def chat_lines(self) -> list[aiosqlite.Row]:
-        async with self.conn.execute("SELECT * FROM chat_log ORDER BY id") as cur:
+    async def chat_lines(self, after_id: int = 0, limit: int = 2000) -> list[aiosqlite.Row]:
+        """Derniers messages du groupe après `after_id`, du plus ancien au plus récent."""
+        async with self.conn.execute(
+            "SELECT * FROM (SELECT * FROM chat_log WHERE id > ? ORDER BY id DESC LIMIT ?) ORDER BY id", (after_id, limit)
+        ) as cur:
             return list(await cur.fetchall())
 
-    async def forget_chat_lines(self, up_to_id: int) -> None:
-        """Efface les messages résumés (et tout ce qui a plus de 3 jours, au cas où)."""
-        await self.conn.execute(
-            "DELETE FROM chat_log WHERE id <= ? OR at < ?", (up_to_id, int(time.time()) - 3 * 86400)
-        )
+    async def last_line_of(self, user_id: int) -> int:
+        async with self.conn.execute("SELECT MAX(id) AS id FROM chat_log WHERE user_id = ?", (user_id,)) as cur:
+            return (await cur.fetchone())["id"] or 0
+
+    async def forget_old_lines(self, hours: int = 48) -> None:
+        await self.conn.execute("DELETE FROM chat_log WHERE at < ?", (int(time.time()) - hours * 3600,))
         await self.conn.commit()
+
+    # --- Classements (/top, /profil) ---
+
+    def _board(self, kind: str) -> tuple[str, tuple]:
+        """Requête (user_id, value, at) d'un classement ; à égalité, le premier arrivé passe devant."""
+        if kind == "flocko":
+            return "SELECT user_id, best AS value, best_at AS at FROM flocko", ()
+        if kind == "feur":
+            return "SELECT user_id, count AS value, user_id AS at FROM feur_stats", ()
+        return "SELECT user_id, SUM(count) AS value, MIN(rowid) AS at FROM activity WHERE day >= ? GROUP BY user_id", (self.today(-6),)
+
+    async def board(self, kind: str, offset: int, limit: int) -> list[aiosqlite.Row]:
+        query, params = self._board(kind)
+        async with self.conn.execute(
+            f"SELECT b.*, u.first_name, u.last_name FROM ({query}) b LEFT JOIN users u ON u.user_id = b.user_id "
+            "ORDER BY b.value DESC, b.at LIMIT ? OFFSET ?", (*params, limit, offset),
+        ) as cur:
+            return list(await cur.fetchall())
+
+    async def board_size(self, kind: str) -> int:
+        query, params = self._board(kind)
+        async with self.conn.execute(f"SELECT COUNT(*) AS n FROM ({query})", params) as cur:
+            return (await cur.fetchone())["n"]
+
+    async def board_place(self, kind: str, user_id: int) -> tuple[int, int] | None:
+        """(valeur, rang) d'une personne, ou None si elle n'est pas classée."""
+        query, params = self._board(kind)
+        async with self.conn.execute(
+            f"WITH b AS ({query}) SELECT m.value, (SELECT COUNT(*) FROM b WHERE b.value > m.value "
+            "OR (b.value = m.value AND b.at < m.at)) + 1 AS rank FROM b m WHERE m.user_id = ?", (*params, user_id),
+        ) as cur:
+            row = await cur.fetchone()
+        return (row["value"], row["rank"]) if row else None

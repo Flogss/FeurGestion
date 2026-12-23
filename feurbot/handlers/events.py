@@ -2,16 +2,16 @@ import logging
 import time
 from html import escape
 
-from aiogram import Bot, Router
+from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import ChatMemberUpdated
+from aiogram.types import ChatMemberUpdated, Message
 
 from ..config import Config
 from ..db import Database, full_name
 from ..filters import InManagedChat
 from ..targets import Target
-from ..utils import ACTION_LABELS, format_date, format_duration, in_chat, send_log
+from ..utils import drop, forget_admins, format_date, format_duration, group_admin_ids, in_chat, send_log
 from .welcome import greet
 
 log = logging.getLogger(__name__)
@@ -28,11 +28,20 @@ def _until(member) -> int | None:
     return int(until.timestamp()) if until and until.timestamp() > 0 else None
 
 
+@router.message(InManagedChat(), F.new_chat_members)
+@router.message(InManagedChat(), F.left_chat_member)
+async def on_service_message(message: Message) -> None:
+    """« X a rejoint », « X est parti » : l'accueil suffit, et un départ n'intéresse personne."""
+    await drop(message)
+
+
 @router.chat_member(InManagedChat())
 async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg: Config) -> None:
     old, new = event.old_chat_member, event.new_chat_member
     user, actor = new.user, event.from_user
     await db.track_user(user, active=False)
+    if ChatMemberStatus.ADMINISTRATOR in (old.status, new.status):
+        forget_admins()
 
     if not in_chat(old) and in_chat(new):
         if event.invite_link:
@@ -43,11 +52,14 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
             via = None
         await db.add_action("join", user.id, actor.id if actor.id != user.id else None, via)
         log.info("Arrivée de %s (%s)", user.id, via)
-        if not user.is_bot:
-            try:
+        try:
+            if not user.is_bot:
                 await greet(user, bot, db, cfg)
-            except TelegramAPIError as exc:
-                log.warning("Message de bienvenue impossible : %s", exc)
+            elif actor.id not in await group_admin_ids(bot, cfg) and not await db.is_mod(actor.id):
+                await bot.ban_chat_member(cfg.chat_id, user.id)
+                await send_log(bot, cfg, f"🤖 {Target.from_user(user).label} mis dehors : ajouté par {Target.from_user(actor).label}")
+        except TelegramAPIError as exc:
+            log.warning("Accueil de %s impossible : %s", user.id, exc)
         return
 
     if actor.id == bot.id:
@@ -75,13 +87,10 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
     if action == "leave":
         return
     # Sanction faite à la main par un admin (pas via le bot) : on la note aussi
-    lines = [f"#{action.upper()} #id{user.id} <i>(fait à la main)</i>", f"<b>{ACTION_LABELS[action]}</b>"]
-    lines.append(f"🙂 {Target.from_user(user).label}")
+    lines = [f"#{action.upper()} #id{user.id} <i>(à la main)</i>", f"👤 {Target.from_user(user).label}"]
     if action in ("ban", "mute"):
-        end = f" (jusqu'au {format_date(until, cfg)})" if until else ""
-        lines.append(f"⏱ Durée : {format_duration(duration)}{end}")
-    lines.append(f"🛡 Par : {Target.from_user(actor).label}")
-    lines.append(f"⌛ {format_date(time.time(), cfg)}")
+        lines.append(f"⏱ {format_duration(duration)}" + (f" (jusqu'au {format_date(until, cfg)})" if until else ""))
+    lines.append(f"🛡 {Target.from_user(actor).label}")
     await send_log(bot, cfg, "\n".join(lines))
 
 
@@ -99,7 +108,7 @@ async def on_bot_status(event: ChatMemberUpdated, bot: Bot, cfg: Config) -> None
     else:
         text = "❌ J'ai été retiré du groupe."
     log.info("Statut du bot dans le groupe : %s", new.status)
-    await send_log(bot, cfg, f"{text}\n🛡 Par : {Target.from_user(event.from_user).label}")
+    await send_log(bot, cfg, f"{text}\n🛡 {Target.from_user(event.from_user).label}")
 
 
 async def check_bot_rights(bot: Bot, cfg: Config) -> None:
@@ -122,6 +131,5 @@ async def check_bot_rights(bot: Bot, cfg: Config) -> None:
         bot,
         cfg,
         "⚠️ Je ne suis pas admin du groupe avec le droit « Bannir des utilisateurs ».\n"
-        "Tant que ce n'est pas fait, je ne vois pas les commandes <code>.ban</code>, <code>.mute</code>… "
-        "et je ne peux sanctionner personne.",
+        "Tant que ce n'est pas fait, je ne peux sanctionner personne.",
     )

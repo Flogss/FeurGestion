@@ -1,4 +1,4 @@
-"""Contenus enregistrés (bienvenue, notes, filtres) : texte HTML + média éventuel."""
+"""Contenus enregistrés (bienvenue, notes) : texte HTML + média éventuel."""
 
 from html import escape
 
@@ -22,7 +22,6 @@ MEDIA_LABELS = {
     "video_note": "🔴 vidéo ronde",
 }
 CAPTIONLESS = ("sticker", "video_note")
-PLACEHOLDERS = "{mention} {name} {username} {id} {chat} {count}"
 
 
 def extract_media(message: Message | None) -> tuple[str | None, str | None]:
@@ -83,23 +82,24 @@ async def send_content(
     file_id: str | None = None,
     reply_to: int | None = None,
     reply_markup: InlineKeyboardMarkup | None = None,
-) -> None:
+) -> list[Message]:
     reply = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True) if reply_to else None
     if not media_type:
-        await bot.send_message(chat_id, text or "…", reply_parameters=reply, reply_markup=reply_markup)
-        return
+        return [await bot.send_message(chat_id, text or "…", reply_parameters=reply, reply_markup=reply_markup)]
 
     send = getattr(bot, f"send_{media_type}")
     if media_type in CAPTIONLESS:
-        await send(chat_id, file_id, reply_parameters=reply)
+        sent = [await send(chat_id, file_id, reply_parameters=reply)]
         if text:
-            await bot.send_message(chat_id, text, reply_markup=reply_markup)
-        return
+            sent.append(await bot.send_message(chat_id, text, reply_markup=reply_markup))
+        return sent
     try:
-        await send(chat_id, file_id, caption=text, reply_parameters=reply, reply_markup=reply_markup)
+        return [await send(chat_id, file_id, caption=text, reply_parameters=reply, reply_markup=reply_markup)]
     except TelegramBadRequest as exc:
         if "too long" not in exc.message:
             raise
         # Légende limitée à 1024 caractères : média puis texte à part
-        await send(chat_id, file_id, reply_parameters=reply)
-        await bot.send_message(chat_id, text, reply_markup=reply_markup)
+        return [
+            await send(chat_id, file_id, reply_parameters=reply),
+            await bot.send_message(chat_id, text, reply_markup=reply_markup),
+        ]

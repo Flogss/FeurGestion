@@ -2,37 +2,47 @@ import asyncio
 import logging
 import re
 import time
-from datetime import datetime
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
 from html import escape
 
 from aiogram import Bot
-from aiogram.enums import ChatMemberStatus
-from aiogram.exceptions import TelegramAPIError
+from aiogram.enums import ChatMemberStatus, ChatType
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.types import CallbackQuery, EphemeralMessageParameters, InlineKeyboardMarkup, Message
 
 from .config import Config
+from .db import Database
 
 log = logging.getLogger(__name__)
 
 # Préfixes acceptés pour les commandes : .ban, !ban, /ban
 PREFIXES = ".!/"
 
+# Liens que Telegram rendrait cliquables, même écrits sans https://
+LINK_RE = re.compile(
+    r"(?:https?://|tg://|www\.|t\.me/|telegram\.(?:me|dog)/|\b[\w-]+\.(?:com|fr|net|org|io|gg|xyz|link|ly|shop|store|ru|top|vip"
+    r"|bet|info|biz|online|site|club|app|dev|co|me|tv|cc|pro|live|win)\b)\S*",
+    re.I,
+)
+
 ACTION_LABELS = {
     "ban": "⛔️ Ban",
-    "unban": "🔄 Déban",
-    "mute": "🤫 Mute",
+    "unban": "🆓 Déban",
+    "mute": "🔇 Mute",
     "unmute": "🔊 Démute",
-    "kick": "🚫 Kick",
+    "kick": "👢 Kick",
     "warn": "⚠️ Warn",
     "unwarn": "🗑 Warn retiré",
     "jail": "🎮 Mute de jeu",
     "mod": "🛡 Nommé modo",
     "unmod": "🛡 Plus modo",
-    "join": "⬇️ Arrivée",
-    "leave": "🔼 Départ",
+    "join": "📥 Arrivée",
+    "leave": "👢 Départ",
 }
 
 _cooldowns: dict[str, float] = {}
-_admin_cache: dict[str, object] = {"ids": frozenset(), "at": 0.0}
+_admin_cache: dict[str, object] = {"ids": frozenset(), "at": float("-inf")}
 
 
 def on_cooldown(key: str, seconds: float) -> bool:
@@ -40,8 +50,79 @@ def on_cooldown(key: str, seconds: float) -> bool:
     now = time.monotonic()
     if now - _cooldowns.get(key, -seconds) < seconds:
         return True
+    if len(_cooldowns) > 5000:
+        _cooldowns.clear()  # shortcut: quelques délais repartent à zéro, à revoir si le groupe dépasse 5 000 actifs
     _cooldowns[key] = now
     return False
+
+
+def is_command(message: Message) -> bool:
+    text = message.text or message.caption or ""
+    return len(text) > 1 and text[0] in PREFIXES and text[1].isalpha()
+
+
+async def drop(message: Message) -> None:
+    """Efface un message, sans rien dire si c'est impossible."""
+    try:
+        await message.delete()
+    except TelegramAPIError:
+        pass
+
+
+async def whisper(message: Message, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
+    """Réponse que seule la personne voit : message éphémère dans le groupe, message normal en privé.
+
+    Sa commande publique est effacée aussi : le chat reste aux conversations.
+    """
+    if message.chat.type == ChatType.PRIVATE:
+        await message.answer(text, reply_markup=reply_markup)
+        return
+    if is_command(message) and not message.ephemeral_message_id:
+        await drop(message)
+    try:
+        await message.bot.send_message(
+            message.chat.id, text, reply_markup=reply_markup,
+            ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=message.from_user.id),
+        )
+    except TelegramBadRequest as exc:
+        log.info("Réponse privée refusée (%s) : réponse publique de 20 s", exc.message)
+        sent = await message.bot.send_message(message.chat.id, text, reply_markup=reply_markup)
+        delete_later(message.bot, sent.chat.id, sent.message_id, 20)
+
+
+async def edit(callback: CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
+    """Modifie le message d'un bouton, éphémère ou non. Le même contenu deux fois (double clic) ne fait rien."""
+    message = callback.message
+    if not isinstance(message, Message):
+        return
+    try:
+        if message.ephemeral_message_id:
+            await callback.bot.edit_ephemeral_message_text(
+                text=text, chat_id=message.chat.id, receiver_user_id=callback.from_user.id,
+                ephemeral_message_id=message.ephemeral_message_id, reply_markup=reply_markup,
+            )
+        else:
+            await message.edit_text(text, reply_markup=reply_markup)
+    except TelegramBadRequest as exc:
+        if "not modified" not in exc.message:
+            raise
+
+
+async def notify_staff(
+    bot: Bot, cfg: Config, db: Database, text: str,
+    reply_markup: InlineKeyboardMarkup | None = None, evidence: tuple[int, int] | None = None,
+) -> None:
+    """Alerte à traiter : en privé à chaque admin et modo, avec les boutons (et le message en cause, transféré)."""
+    for user_id in {*cfg.admin_ids, *db.mod_ids()}:
+        try:
+            if evidence:
+                await bot.forward_message(user_id, *evidence)
+        except TelegramAPIError:
+            pass  # message déjà effacé : la carte suffit
+        try:
+            await bot.send_message(user_id, text, reply_markup=reply_markup)
+        except TelegramAPIError:
+            log.info("Alerte non reçue par %s (n'a jamais ouvert le bot en privé)", user_id)
 
 
 async def group_admin_ids(bot: Bot, cfg: Config) -> frozenset[int]:
@@ -54,6 +135,11 @@ async def group_admin_ids(bot: Bot, cfg: Config) -> frozenset[int]:
         except TelegramAPIError as exc:
             log.warning("Liste des admins indisponible : %s", exc)
     return _admin_cache["ids"] | cfg.admin_ids
+
+
+def forget_admins() -> None:
+    """Un admin vient d'être nommé ou retiré : la liste sera relue à la prochaine question."""
+    _admin_cache["at"] = float("-inf")
 
 
 _background: set[asyncio.Task] = set()
@@ -74,6 +160,20 @@ def delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -> None:
     task.add_done_callback(_background.discard)
 
 
+async def every_day(hour: int, cfg: Config, job: Callable[[], Awaitable]) -> None:
+    """Tourne en fond : lance `job` chaque jour à `hour` h (heure du groupe). Une erreur n'arrête jamais la boucle."""
+    while True:
+        now = datetime.now(cfg.tz)
+        next_run = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if next_run <= now:
+            next_run += timedelta(days=1)
+        await asyncio.sleep(next_run.timestamp() - time.time())  # en secondes réelles : juste aussi au changement d'heure
+        try:
+            await job()
+        except Exception:
+            log.exception("Tâche de %s h : échec", hour)
+
+
 def in_chat(member) -> bool:
     """La personne fait-elle partie du groupe (même restreinte) ?"""
     if member.status == ChatMemberStatus.RESTRICTED:
@@ -83,6 +183,7 @@ def in_chat(member) -> bool:
         ChatMemberStatus.ADMINISTRATOR,
         ChatMemberStatus.MEMBER,
     )
+
 
 MIN_DURATION = 30  # Telegram considère < 30 s comme définitif
 MAX_DURATION = 366 * 86400  # et > 366 jours aussi

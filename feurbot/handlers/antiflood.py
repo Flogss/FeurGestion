@@ -4,32 +4,29 @@
 - répétition : le même message plusieurs fois en une minute ;
 - un album photo ou des messages transférés ensemble comptent pour un seul ;
 - admins et modos ne sont jamais concernés ;
-- sanction progressive sur 24 h : 1 min, puis 10 min, puis 1 h de mute. Les messages du flood sont effacés.
+- sanction progressive sur 24 h : 1 min, puis 10 min, puis 1 h de mute. Les messages du flood sont effacés ;
+- le niveau se choisit dans /reglages.
 """
 
 import logging
 import time
 from collections import deque
-from html import escape
 
-from aiogram import Bot, Router
+from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
 from ..config import Config
 from ..db import Database
-from ..filters import IsAdmin
 from ..targets import Target
-from ..utils import PREFIXES, format_date, format_duration, group_admin_ids, send_log
-from .moderation import apply_sanction, undo_keyboard
+from ..utils import delete_later, drop, format_date, format_duration, group_admin_ids, send_log
+from .moderation import apply_sanction, silenced, undo_keyboard
 
 log = logging.getLogger(__name__)
 
-router = Router(name="antiflood")
-
 # mode -> (messages max, en combien de secondes, répétitions max du même message en 60 s)
 MODES = {
+    "off": None,
     "doux": (10, 6, 5),
     "normal": (8, 6, 4),
     "strict": (6, 6, 3),
@@ -41,7 +38,6 @@ STRIKE_MEMORY = 24 * 3600
 
 _recent: dict[int, deque] = {}  # user_id -> (instant, message_id, clé du contenu)
 _strikes: dict[int, list[float]] = {}  # user_id -> instants des sanctions anti-flood
-_muted_until: dict[int, float] = {}  # pendant que le mute se met en place, on efface ce qui arrive encore
 _last_cleanup = 0.0
 
 
@@ -65,6 +61,8 @@ def _cleanup(now: float) -> None:
     _last_cleanup = now
     for user_id in [uid for uid, history in _recent.items() if not history or now - history[-1][0] > REPEAT_WINDOW]:
         del _recent[user_id]
+    for user_id in [uid for uid, until in silenced.items() if until < now]:
+        del silenced[user_id]
     for user_id in list(_strikes):
         _strikes[user_id] = [at for at in _strikes[user_id] if now - at < STRIKE_MEMORY]
         if not _strikes[user_id]:
@@ -79,17 +77,14 @@ async def check(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
     """Appelé pour chaque message du groupe. Retourne True si c'était du flood (message supprimé)."""
     user = message.from_user
     now = time.monotonic()
-    if _muted_until.get(user.id, 0) > now:
-        try:
-            await message.delete()
-        except TelegramAPIError:
-            pass
+    if silenced.get(user.id, 0) > now:
+        await drop(message)
         return True
 
-    mode = await get_mode(db)
-    if mode not in MODES or user.is_bot:
+    limits = MODES.get(await get_mode(db))
+    if limits is None or user.is_bot:
         return False
-    max_messages, window, max_repeats = MODES[mode]
+    max_messages, window, max_repeats = limits
     _cleanup(now)
 
     history = _recent.setdefault(user.id, deque())
@@ -125,7 +120,7 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
     strikes = [at for at in _strikes.get(user.id, []) if now - at < STRIKE_MEMORY]
     duration = LADDER[min(len(strikes), len(LADDER) - 1)]
     _strikes[user.id] = [*strikes, now]
-    _muted_until[user.id] = now + 10
+    silenced[user.id] = now + 10  # le temps que le mute se mette en place
 
     until = int(time.time()) + duration
     try:
@@ -142,30 +137,15 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
     action_id = await db.add_action("mute", user.id, None, reason, duration, until)
     target = Target.from_user(user)
     log.info("Flood de %s (%s, %s messages) : mute %s", user.id, kind, len(message_ids), duration)
-    await bot.send_message(
+    notice = await bot.send_message(
         message.chat.id,
-        f"💧 {target.mention} : flood → <b>🤫 {format_duration(duration)}</b>",
+        f"🌊 {target.mention} : flood → <b>🔇 {format_duration(duration)}</b>",
         reply_markup=undo_keyboard(action_id),
     )
+    delete_later(bot, notice.chat.id, notice.message_id, min(duration, 600))  # une fois le mute fini, il ne sert plus
     await send_log(
         bot,
         cfg,
-        f"#FLOOD #id{user.id}\n🙂 {target.label}\n💧 {kind} · {len(message_ids)} messages effacés\n"
+        f"#FLOOD #id{user.id}\n👤 {target.label}\n🌊 {kind} · {len(message_ids)} messages effacés\n"
         f"⏱ {format_duration(duration)} (jusqu'au {format_date(until, cfg)})",
     )
-
-
-@router.message(Command("antiflood", "flood", prefix=PREFIXES, ignore_case=True), IsAdmin())
-async def cmd_antiflood(message: Message, command: CommandObject, db: Database) -> None:
-    arg = (command.args or "").strip().lower()
-    if arg in (*MODES, "off"):
-        await db.set_setting("antiflood", arg)
-        await message.reply("💧 Anti-flood désactivé" if arg == "off" else f"💧 Anti-flood : <b>{arg}</b>")
-        return
-    mode = await get_mode(db)
-    if mode in MODES:
-        max_messages, window, max_repeats = MODES[mode]
-        state = f"<b>{escape(mode)}</b> — {max_messages} messages en {window} s, ou {max_repeats} fois le même"
-    else:
-        state = "<b>désactivé</b>"
-    await message.reply(f"💧 Anti-flood : {state}\n<code>/antiflood doux|normal|strict|off</code>")

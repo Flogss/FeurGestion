@@ -1,38 +1,49 @@
-"""Jeux qui piquent un peu : roulette, duel, mot interdit du jour."""
+"""Jeux qui piquent un peu : la roulette, avec un seul barillet pour tout le groupe, et le duel au réflexe."""
 
+import asyncio
 import logging
 import random
-import re
 import time
-from html import escape
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, User
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from ..config import Config
-from ..db import Database, full_name
-from ..filters import IsAdmin, IsMember
-from ..jokes import FORBIDDEN_WORDS, ROULETTE_ARMORED, ROULETTE_DEAD, ROULETTE_SAFE
-from ..targets import Target, reply_error, resolve_target
-from ..utils import PREFIXES, group_admin_ids, mention, on_cooldown
+from ..db import Database
+from ..filters import IsMember
+from ..jokes import ROULETTE_DEAD, ROULETTE_SAFE
+from ..targets import Target, reply_error, resolve_target, target_from_id
+from ..utils import PREFIXES, edit, group_admin_ids, on_cooldown, whisper
 from .moderation import apply_sanction
+from .reglages import is_on
 
 log = logging.getLogger(__name__)
 
 router = Router(name="games")
 
 GAME_MUTE = 60  # secondes
-DUEL_TIMEOUT = 300
+ACCEPT_WITHIN = 300
+SUSPENSE = (2, 6)  # secondes avant le signal
+SHOOT_WITHIN = 15
+
+_barrel: list[bool] = []  # coups restants, dont un seul est une balle
+_duels: dict[int, float] = {}  # message du duel en cours -> instant du signal (0 tant qu'il n'est pas donné)
 
 
-async def games_on(db: Database) -> bool:
-    return await db.get_setting("jeux", True)
+async def _closed(message: Message, db: Database) -> bool:
+    if message.chat.type == ChatType.PRIVATE:
+        await whisper(message, "⚔️ Seulement dans le groupe.")
+    elif not await is_on(db, "jeux"):
+        await whisper(message, "⚔️ Jeux coupés.")
+    else:
+        return False
+    return True
 
 
-async def game_mute(user_id: int, reason: str, bot: Bot, db: Database, cfg: Config) -> bool:
+async def _game_mute(user_id: int, reason: str, bot: Bot, db: Database, cfg: Config) -> bool:
     """Mute de jeu d'une minute. False si la personne est admin Telegram (intouchable)."""
     if user_id in await group_admin_ids(bot, cfg):
         return False
@@ -46,176 +57,107 @@ async def game_mute(user_id: int, reason: str, bot: Bot, db: Database, cfg: Conf
     return True
 
 
-async def _name(db: Database, user_id: int) -> str:
-    row = await db.get_user(user_id)
-    return full_name(row["first_name"], row["last_name"]) if row else str(user_id)
-
-
-# --- Roulette ---
+# --- Roulette : le danger monte à chaque coup ---
 
 
 @router.message(Command("roulette", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_roulette(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
-    if message.chat.type == ChatType.PRIVATE:
-        await message.reply("💥 Pas en privé.")
+    if await _closed(message, db) or on_cooldown(f"roulette:{message.from_user.id}", 10):
         return
-    if not await games_on(db):
-        await message.reply("🎮 Jeux désactivés.")
+    if not _barrel:
+        _barrel.extend(random.sample([True] + [False] * 5, 6))
+    if not _barrel.pop():
+        risk = f"1 chance sur {len(_barrel)}" if len(_barrel) > 1 else "le prochain y passe"
+        await message.reply(f"🔫 {random.choice(ROULETTE_SAFE)}\n<i>Coup suivant : {risk}</i>")
         return
-    if on_cooldown(f"roulette:{message.from_user.id}", 10):
-        return
-    if random.randint(1, 6) != 1:
-        await message.reply(random.choice(ROULETTE_SAFE))
-        return
+    _barrel.clear()
     who = Target.from_user(message.from_user).mention
-    if await game_mute(message.from_user.id, "roulette", bot, db, cfg):
-        await message.reply(random.choice(ROULETTE_DEAD).format(mention=who))
+    if await _game_mute(message.from_user.id, "roulette", bot, db, cfg):
+        await message.reply(f"💥 {random.choice(ROULETTE_DEAD).format(mention=who)}")
     else:
-        await message.reply(ROULETTE_ARMORED.format(mention=who))
+        await message.reply(f"💥 PAN ! {who} est admin : gilet pare-balles.")
 
 
-# --- Duel ---
-
-
-def _duel_keyboard(challenger: int, opponent: int) -> InlineKeyboardMarkup:
-    base = f"{challenger}:{opponent}:{int(time.time())}"
-    return InlineKeyboardMarkup(
-        inline_keyboard=[[
-            InlineKeyboardButton(text="💥 J'accepte", callback_data=f"duel:ok:{base}"),
-            InlineKeyboardButton(text="🚩 Je fuis", callback_data=f"duel:no:{base}"),
-        ]]
-    )
+# --- Duel : au signal, le premier qui tire gagne ---
 
 
 @router.message(Command("duel", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
-    if message.chat.type == ChatType.PRIVATE:
-        await message.reply("💥 Pas en privé.")
-        return
-    if not await games_on(db):
-        await message.reply("🎮 Jeux désactivés.")
+    if await _closed(message, db):
         return
     target, _, error = await resolve_target(message, command.args or "", bot, db, cfg)
     if error or target is None:
-        await reply_error(message, error, "Usage : <code>/duel @pseudo</code>")
+        await reply_error(message, error, "Réponds à quelqu'un, ou <code>/duel @pseudo</code>")
         return
-    if target.id == message.from_user.id:
-        await message.reply("💥 Contre toi-même ?")
-        return
-    if target.id == bot.id:
-        await message.reply("💥 Contre moi ? Non.")
+    if target.id in (message.from_user.id, bot.id):
+        await whisper(message, "⚔️ Contre moi ? Non." if target.id == bot.id else "⚔️ Contre toi-même ?")
         return
     if on_cooldown(f"duel:{message.from_user.id}", 30):
         return
-    challenger = Target.from_user(message.from_user).mention
+    data = f"{message.from_user.id}:{target.id}:{int(time.time())}"
     await message.reply(
-        f"💥 {challenger} défie {target.mention} — le perdant prend <b>1 min de mute</b>",
-        reply_markup=_duel_keyboard(message.from_user.id, target.id),
+        f"⚔️ {Target.from_user(message.from_user).mention} défie {target.mention}\n"
+        "Au signal, le premier qui tire gagne. L'autre se tait 1 min.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="⚔️ J'accepte", style="success", callback_data=f"duel:ok:{data}"),
+            InlineKeyboardButton(text="👢 Je fuis", style="danger", callback_data=f"duel:no:{data}"),
+        ]]),
     )
 
 
 @router.callback_query(F.data.startswith("duel:"))
 async def on_duel(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     _, choice, challenger, opponent, created = callback.data.split(":")
-    challenger, opponent, created = int(challenger), int(opponent), int(created)
-    if callback.from_user.id != opponent:
+    challenger, opponent = int(challenger), int(opponent)
+    players = (challenger, opponent) if choice == "shoot" else (opponent,)
+    if callback.from_user.id not in players:
         await callback.answer("👀 Pas ton duel.", show_alert=True)
         return
-    if not isinstance(callback.message, Message):
-        await callback.answer()
+    if choice == "shoot":
+        await _shoot(callback, challenger, opponent, bot, db, cfg)
         return
 
-    a = mention(challenger, await _name(db, challenger))
-    b = mention(opponent, full_name(callback.from_user.first_name, callback.from_user.last_name))
-    if time.time() - created > DUEL_TIMEOUT:
-        await callback.message.edit_text("⌛ Duel expiré.", reply_markup=None)
-        await callback.answer()
+    key = callback.message.message_id
+    if key in _duels:
+        await callback.answer()  # double clic : le duel est déjà lancé
         return
-    if choice == "no":
-        await callback.message.edit_text(f"🚩 {b} <b>refuse</b>. 🤡", reply_markup=None)
-        await callback.answer("🤡")
-        return
-
-    loser = random.choice([challenger, opponent])
-    winner_tag, loser_tag = (b, a) if loser == challenger else (a, b)
-    lines = [f"💥 {a} contre {b} — <b>PAN !</b>"]
-    if await game_mute(loser, "duel", bot, db, cfg):
-        lines.append(f"💥 {loser_tag} <b>(1 min de mute)</b> · 🏆 <b>{winner_tag}</b>")
-    else:
-        lines.append(f"🛡 {loser_tag} est admin : aucun effet")
-    await callback.message.edit_text("\n".join(lines), reply_markup=None)
+    a = (await target_from_id(challenger, bot, db, cfg)).mention
+    b = Target.from_user(callback.from_user).mention
     await callback.answer()
+    if time.time() - int(created) > ACCEPT_WITHIN:
+        await edit(callback, "⏳ Duel expiré.")
+    elif choice == "no":
+        await edit(callback, f"👢 {b} <b>fuit</b> devant {a}. 🤡")
+    elif key not in _duels:
+        await _fight(callback, f"⚔️ {a} contre {b}", f"duel:shoot:{challenger}:{opponent}:{created}")
 
 
-# --- Mot interdit du jour ---
+async def _fight(callback: CallbackQuery, title: str, shoot: str) -> None:
+    key = callback.message.message_id
+    _duels[key] = 0.0
+    try:
+        await edit(callback, f"{title}\n<i>Main sur l'arme…</i>")
+        await asyncio.sleep(random.uniform(*SUSPENSE))
+        trigger = InlineKeyboardButton(text="🔫 Tirer", style="danger", callback_data=shoot)
+        await edit(callback, f"{title}\n<b>🔥 FEU !</b>", InlineKeyboardMarkup(inline_keyboard=[[trigger]]))
+        if key in _duels:  # sinon quelqu'un a déjà tiré, le temps que Telegram nous confirme l'envoi du signal
+            _duels[key] = time.monotonic()
+            await asyncio.sleep(SHOOT_WITHIN)
+    finally:
+        unfinished = _duels.pop(key, None)
+    if unfinished is not None:
+        await edit(callback, f"{title}\n🤡 Personne n'a tiré. Deux lâches.")
 
 
-async def forbidden_state(db: Database) -> dict:
-    state = await db.get_setting("motinterdit", {})
-    if state.get("date") != db.today():
-        choices = [word for word in FORBIDDEN_WORDS if word != state.get("word")]
-        state = {"date": db.today(), "word": random.choice(choices), "found_by": None}
-        await db.set_setting("motinterdit", state)
-    return state
-
-
-async def check_forbidden_word(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
-    """Si le message contient le mot interdit du jour : BOOM. Retourne True si ça a explosé."""
-    if not await db.get_setting("motinterdit_on", True):
-        return False
-    state = await forbidden_state(db)
-    text = message.text or message.caption or ""
-    if state["found_by"] or not re.search(rf"(?<!\w){re.escape(state['word'])}(?!\w)", text, re.I):
-        return False
-
-    user: User = message.from_user
-    state["found_by"] = user.id
-    await db.set_setting("motinterdit", state)
-    who = Target.from_user(user).mention
-    muted = await game_mute(user.id, "mot interdit", bot, db, cfg)
-    effect = "1 min de mute" if muted else "admin, immunisé"
-    await message.reply(f"💥 <b>BOOM !</b> {who} a dit « <b>{escape(state['word'])}</b> » — {effect}")
-    log.info("Mot interdit « %s » trouvé par %s", state["word"], user.id)
-    return True
-
-
-@router.message(Command("motinterdit", "mot", prefix=PREFIXES, ignore_case=True), IsMember())
-async def cmd_motinterdit(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
-    arg = (command.args or "").strip().lower()
-    is_admin = message.from_user.id in cfg.admin_ids
-    if arg in ("on", "off"):
-        if not is_admin:
-            await message.reply("🤫 Réservé aux admins.")
-            return
-        await db.set_setting("motinterdit_on", arg == "on")
-        await message.reply(
-            "💥 Mot interdit activé" if arg == "on" else "💧 Mot interdit désactivé"
-        )
+async def _shoot(callback: CallbackQuery, challenger: int, opponent: int, bot: Bot, db: Database, cfg: Config) -> None:
+    signal = _duels.pop(callback.message.message_id, None)  # le premier arrivé le retire : l'autre a perdu
+    if signal is None:
+        await callback.answer("💥 Trop tard.")
         return
-    if not await db.get_setting("motinterdit_on", True):
-        await message.reply("💧 Mot interdit désactivé.")
-        return
-
-    state = await forbidden_state(db)
-    if state["found_by"]:
-        who = mention(state["found_by"], await _name(db, state["found_by"]))
-        await message.reply(f"💥 Trouvé par {who} : « {escape(state['word'])} »")
-    elif is_admin and message.chat.type == ChatType.PRIVATE:
-        await message.reply(f"🤫 « <b>{escape(state['word'])}</b> »")
-    else:
-        await message.reply(
-            "🤫 Un mot est interdit aujourd'hui : celui qui le dit prend 1 min de mute."
-        )
-
-
-@router.message(Command("jeux", prefix=PREFIXES, ignore_case=True), IsAdmin())
-async def cmd_jeux(message: Message, command: CommandObject, db: Database) -> None:
-    arg = (command.args or "").strip().lower()
-    if arg in ("on", "off"):
-        await db.set_setting("jeux", arg == "on")
-        await message.reply(
-            "🎮 Jeux activés" if arg == "on" else "🎮 Jeux désactivés"
-        )
-        return
-    state = "activés ✅" if await games_on(db) else "désactivés ⛔️"
-    await message.reply(f"🎮 Jeux : {state}")
+    await callback.answer("🎯 Touché !")
+    winner = Target.from_user(callback.from_user)
+    loser = await target_from_id(opponent if winner.id == challenger else challenger, bot, db, cfg)
+    delay = f" en {time.monotonic() - signal:.2f} s".replace(".", ",") if signal else ""
+    muted = await _game_mute(loser.id, "duel", bot, db, cfg)
+    outcome = f"💥 {loser.mention} se tait 1 min" if muted else f"🛡 {loser.mention} est admin : aucun effet"
+    await edit(callback, f"🏆 {winner.mention} a tiré{delay}\n{outcome}")

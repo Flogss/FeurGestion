@@ -1,15 +1,16 @@
-"""Emoji premium dans tous les messages du bot.
+"""Emojis de la marque dans tous les messages du bot.
 
-Chaque emoji ordinaire qui a un équivalent dans le catalogue du site (Admin → Emoji premium) part en <tg-emoji>,
-dans le texte et les légendes en HTML (pas dans le code ni les liens). Boutons : l'emoji du début devient leur icône
-premium (seul emplacement permis par Telegram). Table relue au plus une fois par heure ; si Telegram refuse le
-message converti, il repart aussitôt avec les emoji ordinaires.
+Chaque emoji ordinaire qui a son icône FeurBot (assets/emoji.json) ou, à défaut, un équivalent dans le catalogue du
+site part en <tg-emoji>, dans le texte et les légendes en HTML (pas dans le code ni les liens). Boutons : l'emoji du
+début devient leur icône. Si Telegram refuse le message converti, il repart aussitôt avec les emojis ordinaires.
 """
 
 import asyncio
+import json
 import logging
 import re
 import time
+from pathlib import Path
 
 from aiogram import Bot
 from aiogram.client.default import Default
@@ -31,13 +32,20 @@ _SKIP = {"code", "pre", "a", "tg-emoji"}
 _state: dict = {"at": float("-inf"), "map": {}, "pattern": None, "task": None}
 
 
-def set_map(mapping: dict[str, str]) -> None:
-    """Emoji ordinaire (sans U+FE0F) → identifiant d'emoji premium."""
-    _state["map"] = mapping
-    _state["at"] = time.monotonic()
-    if not mapping:
-        _state["pattern"] = None
-        return
+PACK = json.loads((Path(__file__).parent / "assets" / "emoji.json").read_text())
+
+
+def _tuiles(ids: list[str]) -> str:
+    return "".join(f'<tg-emoji emoji-id="{emoji_id}">🟥</tg-emoji>' for emoji_id in ids)
+
+
+FEUR = _tuiles(PACK["lettres"])  # le mot sur une ligne
+GRAND_FEUR = "\n".join(_tuiles(ligne) for ligne in PACK["grand"])  # 24 tuiles : le mot en géant
+
+
+def set_map(site_map: dict[str, str]) -> None:
+    """Emoji ordinaire (sans U+FE0F) → identifiant d'emoji premium. Les icônes FeurBot passent avant celles du site."""
+    mapping = _state["map"] = {**site_map, **PACK["icones"]}
     keys = sorted(mapping, key=len, reverse=True)
     # U+FE0F facultatif après chaque caractère ; jamais un morceau de séquence (ZWJ, couleur de peau).
     alternatives = "|".join("".join(re.escape(ch) + "\ufe0f?" for ch in key) for key in keys)
@@ -75,6 +83,9 @@ async def _refresh() -> None:
     mapping = data.get("map") if data else None
     if isinstance(mapping, dict):
         set_map({str(k): str(v) for k, v in mapping.items() if k and str(v).isdigit()})
+
+
+set_map({})
 
 
 def _maybe_refresh() -> None:
@@ -139,6 +150,8 @@ class PremiumEmojiMiddleware(BaseRequestMiddleware):
         try:
             return await make_request(bot, converted)
         except TelegramBadRequest as exc:
+            if "not modified" in exc.message:
+                raise  # rien n'a changé : le renvoyer « sans » remplacerait les emoji pour rien
             # Message refusé, donc pas envoyé : on le renvoie avec les emoji ordinaires.
             log.warning("Emoji premium refusés (%s) : message envoyé sans", exc.message)
             return await make_request(bot, method)

@@ -1,0 +1,254 @@
+"""/flocko, /profil, /top, et les titres affichés à côté du nom de chacun."""
+
+import asyncio
+import logging
+import math
+import random
+import time
+
+from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandObject
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    Message,
+)
+
+from ..config import Config
+from ..db import Database, full_name
+from ..filters import IsMember
+from ..targets import Target, reply_error, resolve_target
+from ..utils import PREFIXES, format_duration, on_cooldown, whisper
+
+log = logging.getLogger(__name__)
+
+router = Router(name="profil")
+
+ROLL_EVERY = 12 * 3600
+PER_PAGE = 10
+AVATAR_TTL = 24 * 3600
+AVATAR_WAIT = 2.0  # au-delà, on dessine l'initiale plutôt que d'attendre la photo
+
+# Messages écrits -> titre
+TITLES = {
+    1: "Touriste", 10: "Curieux", 50: "Habitué", 150: "Bavard", 400: "Pilier", 1000: "Légende", 2500: "Feur Suprême",
+}
+# Onglets de /top : classement en base, bouton, titre de l'image, unité, « joueurs »
+TABS = {
+    "messages": ("💬 Semaine", "TOP BAVARDS", "", "bavards en 7 jours"),
+    "flocko": ("🎯 Flocko", "TOP FLOCKO", " %", "joueurs"),
+    "feur": ("🤡 Quoi", "TOP VICTIMES", "", "victimes du feur"),
+}
+
+_tagged: dict[int, str] = {}  # titre déjà vérifié pour chacun depuis le démarrage
+_avatars: dict[int, tuple[float, bytes | None]] = {}
+_sent: dict[tuple, str] = {}  # image déjà envoyée pour un contenu donné : on renvoie le même fichier, sans rien recalculer
+
+
+# --- Flocko ---
+
+
+@router.message(Command("flocko", prefix=PREFIXES, ignore_case=True), IsMember())
+async def cmd_flocko(message: Message, db: Database) -> None:
+    row = await db.get_flocko(message.from_user.id)
+    now = int(time.time())
+    if row and now - row["last_at"] < ROLL_EVERY:
+        remaining = format_duration(ROLL_EVERY - (now - row["last_at"]))
+        await message.reply(f"🎯 <b>{row['last']} %</b> · ⏳ {remaining}")
+        return
+    value = random.randint(0, 100)
+    await db.save_flocko(message.from_user.id, value)
+    await message.reply(f"🎯 <b>{value} %</b>")
+
+
+# --- Titres ---
+
+
+def title_of(messages: int) -> tuple[str, int | None]:
+    """(titre, nombre de messages du titre suivant ou None)."""
+    title, following = "Fantôme", None
+    for threshold, name in TITLES.items():
+        if messages < threshold:
+            following = threshold
+            break
+        title = name
+    return title, following
+
+
+async def update_title(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
+    """Affiche le titre à côté du nom. Une étiquette mise à la main n'est jamais remplacée."""
+    user, messages = message.from_user, db.messages_of(message.from_user.id) or 0
+    title, _ = title_of(messages)
+    if _tagged.get(user.id) != title:
+        _tagged[user.id] = title
+        if message.sender_tag != title and (message.sender_tag or "") in ("", *TITLES.values()):
+            try:
+                await bot.set_chat_member_tag(cfg.chat_id, user.id, title)
+            except TelegramAPIError as exc:
+                log.debug("Titre de %s non affiché : %s", user.id, exc)  # admins : Telegram le réserve à leur titre
+    if messages in TITLES and messages > 1:
+        await message.reply(f"🎖 {Target.from_user(user).mention} devient <b>{title}</b> · {messages} messages")
+
+
+# --- Images ---
+
+
+async def _avatar(bot: Bot, user_id: int) -> bytes | None:
+    cached = _avatars.get(user_id)
+    if cached and time.monotonic() - cached[0] < AVATAR_TTL:
+        return cached[1]
+    data = None
+    try:
+        photos = await asyncio.wait_for(bot.get_user_profile_photos(user_id, limit=1), 5)
+        if photos.total_count and photos.photos:
+            sizes = photos.photos[0]  # la plus petite qui reste nette dans /profil
+            size = next((photo for photo in sizes if photo.width >= 212), sizes[-1])
+            buffer = await asyncio.wait_for(bot.download(size.file_id), 5)
+            data = buffer.read() if buffer else None
+    except (TelegramAPIError, asyncio.TimeoutError, OSError) as exc:
+        log.debug("Photo de profil de %s indisponible : %s", user_id, exc)
+    if len(_avatars) > 200:
+        _avatars.clear()
+    _avatars[user_id] = (time.monotonic(), data)
+    return data
+
+
+async def _avatars_for(bot: Bot, user_ids: list[int]) -> list[bytes | None]:
+    tasks = [asyncio.ensure_future(_avatar(bot, user_id)) for user_id in user_ids]
+    await asyncio.wait(tasks, timeout=AVATAR_WAIT)  # les retardataires finissent en fond et rempliront le cache
+    return [task.result() if task.done() and not task.exception() else None for task in tasks]
+
+
+def _file(image: bytes | str) -> BufferedInputFile | str:
+    return image if isinstance(image, str) else BufferedInputFile(image, "feurbot.jpg")
+
+
+def _remember(signature: tuple, sent: Message | None) -> None:
+    if isinstance(sent, Message) and sent.photo:
+        if len(_sent) > 200:
+            _sent.clear()
+        _sent[signature] = sent.photo[-1].file_id
+
+
+def _number(value: int) -> str:
+    return f"{value:,}".replace(",", " ")
+
+
+def _name(row) -> str:
+    return full_name(row["first_name"], row["last_name"]) if row["first_name"] else str(row["user_id"])
+
+
+# --- /profil ---
+
+
+@router.message(Command("profil", "profile", "carte", prefix=PREFIXES, ignore_case=True), IsMember())
+async def cmd_profil(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
+    target, _, error = await resolve_target(message, command.args or "", bot, db, cfg)
+    if error:
+        await reply_error(message, error)
+        return
+    target = target or Target.from_user(message.from_user)
+    if on_cooldown(f"profil:{message.from_user.id}", 5):
+        return
+    row = await db.get_user(target.id)
+    messages = row["message_count"] if row else 0
+    title, following = title_of(messages)
+    places = {tab: await db.board_place(tab, target.id) for tab in TABS}
+    signature = ("profil", target.id, target.name, messages, *places.values())
+    image = _sent.get(signature)
+    if image is None:
+        from ..images import Stat, render_profile  # Pillow n'est chargé qu'à la première image
+
+        floor = max((step for step in TITLES if step <= messages), default=0)
+        progress = (messages - floor) / (following - floor) if following else 1
+        caption = f"{TITLES[following]} dans {_number(following - messages)} messages" if following else "Plus rien au-dessus."
+        flocko, feur, week = places["flocko"], places["feur"], places["messages"]
+        stats = [
+            Stat(_number(messages), "messages", week and week[1]),
+            Stat(f"{flocko[0]} %" if flocko else "—", "flocko", flocko and flocko[1]),
+            Stat(_number(feur[0]) if feur else "0", "quoi", feur and feur[1]),
+        ]
+        avatar = (await _avatars_for(bot, [target.id]))[0]
+        image = await asyncio.to_thread(render_profile, target.name, title, progress, caption, stats, avatar)
+    _remember(signature, await message.reply_photo(_file(image)))
+
+
+# --- /top ---
+
+
+def _keyboard(tab: str, page: int, pages: int) -> InlineKeyboardMarkup:
+    tabs = [
+        InlineKeyboardButton(text=label, style="danger" if key == tab else None, callback_data=f"top:{key}:1")
+        for key, (label, *_) in TABS.items()
+    ]
+    # Comme demandé : flèche de gauche = page suivante, flèche de droite = page précédente
+    arrows = []
+    if page < pages:
+        arrows.append(InlineKeyboardButton(text="⬅️ Suivant", callback_data=f"top:{tab}:{page + 1}"))
+    if page > 1:
+        arrows.append(InlineKeyboardButton(text="Précédent ➡️", callback_data=f"top:{tab}:{page - 1}"))
+    return InlineKeyboardMarkup(inline_keyboard=[tabs, arrows] if arrows else [tabs])
+
+
+async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | str, InlineKeyboardMarkup, tuple] | None:
+    """(image ou file_id déjà envoyé, boutons, signature), ou None si le classement est vide."""
+    size = await db.board_size(tab)
+    if not size:
+        return None
+    pages = math.ceil(size / PER_PAGE)
+    page = max(1, min(page, pages))
+    rows = await db.board(tab, (page - 1) * PER_PAGE, PER_PAGE)
+    keyboard = _keyboard(tab, page, pages)
+    signature = ("top", tab, page, size, *((row["user_id"], row["value"], _name(row)) for row in rows))
+    if signature in _sent:
+        return _sent[signature], keyboard, signature
+
+    from ..images import Player, render_board  # Pillow n'est chargé qu'à la première image
+
+    _, title, unit, people = TABS[tab]
+    best = 100 if tab == "flocko" else (await db.board(tab, 0, 1))[0]["value"]
+    avatars = await _avatars_for(bot, [row["user_id"] for row in rows])
+    players = [
+        Player((page - 1) * PER_PAGE + index, _name(row), f"{_number(row['value'])}{unit}", row["value"] / best, avatar)
+        for index, (row, avatar) in enumerate(zip(rows, avatars), 1)
+    ]
+    subtitle = f"{size} {people}" + (f" · page {page}/{pages}" if pages > 1 else "")
+    return await asyncio.to_thread(render_board, title, subtitle, players), keyboard, signature
+
+
+@router.message(
+    Command("top", "topflocko", "flockotop", "feurboard", "classement", prefix=PREFIXES, ignore_case=True), IsMember()
+)
+async def cmd_top(message: Message, command: CommandObject, bot: Bot, db: Database) -> None:
+    if on_cooldown(f"top:{message.chat.id}", 5):
+        return
+    name = command.command.lower()
+    board = await _board("flocko" if "flocko" in name else "feur" if "feur" in name else "messages", 1, bot, db)
+    if board is None:
+        await whisper(message, "🏆 Personne au classement pour l'instant.")
+        return
+    image, keyboard, signature = board
+    _remember(signature, await message.reply_photo(_file(image), reply_markup=keyboard))
+
+
+@router.callback_query(F.data.startswith("top:"))
+async def on_top(callback: CallbackQuery, bot: Bot, db: Database) -> None:
+    _, tab, page = callback.data.split(":")
+    if not isinstance(callback.message, Message) or on_cooldown(f"toppage:{callback.message.message_id}", 1):
+        await callback.answer()
+        return
+    board = await _board(tab, int(page), bot, db)
+    if board is None:
+        await callback.answer("Personne au classement pour l'instant.")
+        return
+    await callback.answer()
+    image, keyboard, signature = board
+    try:
+        _remember(signature, await callback.message.edit_media(InputMediaPhoto(media=_file(image)), reply_markup=keyboard))
+    except TelegramAPIError as exc:
+        if "not modified" not in str(exc):
+            raise

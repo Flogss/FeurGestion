@@ -1,1302 +1,1098 @@
-"""Test de bout en bout sans réseau : on simule l'API Telegram et on envoie de faux messages au bot.
+"""Tests de bout en bout, sans réseau : de faux membres parlent au vrai bot, face à un faux Telegram.
 
-Lancer : python tests/smoke.py
+Lancer : python tests/smoke.py            (tout)
+         python tests/smoke.py duel top   (seulement les tests dont le nom contient un de ces mots)
 """
 
 import asyncio
+import json
 import os
 import sys
 import tempfile
 import time
 import traceback
-from datetime import datetime
-from html.parser import HTMLParser
+from contextlib import contextmanager
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
+ROOT = Path(__file__).resolve().parent
+sys.path[:0] = [str(ROOT.parent), str(ROOT)]
 os.environ.update(BOT_TOKEN="9006812840:TEST", CHAT_ID="3940270802", ADMIN_IDS="8925708293")
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ.pop("GROQ_API_KEY", None)
 
 from aiogram import Bot  # noqa: E402
-from aiogram.exceptions import TelegramBadRequest  # noqa: E402
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup  # noqa: E402
 from aiogram.client.default import DefaultBotProperties  # noqa: E402
-from aiogram.client.session.base import BaseSession  # noqa: E402
-from aiogram.methods import (  # noqa: E402
-    AnswerCallbackQuery,
-    BanChatMember,
-    DeleteMessage,
-    DeleteMessages,
-    EditMessageText,
-    ForwardMessage,
-    GetChat,
-    GetChatAdministrators,
-    GetChatMember,
-    GetChatMemberCount,
-    GetMe,
-    PinChatMessage,
-    RestrictChatMember,
-    SendDice,
-    SendMessage,
-    SendAudio,
-    SendPhoto,
-    SetChatPermissions,
-    UnbanChatMember,
-    UnpinChatMessage,
-)
-from aiogram.types import (  # noqa: E402
-    ChatFullInfo,
-    ChatMemberAdministrator,
-    ChatMemberBanned,
-    ChatMemberLeft,
-    ChatMemberMember,
-    ChatMemberRestricted,
-    Message,
-    Update,
-    User,
-    UserProfilePhotos,
-)
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter, TelegramServerError  # noqa: E402
+from aiogram.filters import Command  # noqa: E402
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, User  # noqa: E402
+from faux_telegram import BOT_ID, CHAT, FakeSession, World, check_html  # noqa: E402
 
-from feurbot import utils  # noqa: E402
+from feurbot import ai, commands, deezer, images, jokes, middlewares, premium, site, utils  # noqa: E402
 from feurbot.app import build_dispatcher  # noqa: E402
 from feurbot.config import load_config  # noqa: E402
 from feurbot.db import Database  # noqa: E402
-from feurbot import ai, commands, deezer, premium, site  # noqa: E402
-from feurbot.handlers import antiflood, fun, games, memory, passive, welcome  # noqa: E402
-from feurbot.handlers import help as help_module  # noqa: E402
-from feurbot.jokes import EIGHTBALL, HACK_STEPS, JOKES, QUOI_ANSWERS, QUIPS, analyze, feur_reply  # noqa: E402
-from feurbot.utils import format_duration, parse_duration  # noqa: E402
+from feurbot.handlers import antiflood, games, help as help_module, ia, moderation, profil, videur, welcome  # noqa: E402
 
-CHAT = -1003940270802
-ADMIN = {"id": 8925708293, "is_bot": False, "first_name": "Flo", "username": "flo"}
-VICTIM = {"id": 111111, "is_bot": False, "first_name": "Victime", "username": "victim"}
-RANDOM = {"id": 333333, "is_bot": False, "first_name": "Random"}
-GROUP_ADMIN = {"id": 444444, "is_bot": False, "first_name": "Modo"}
-NOUSER = {"id": 555555, "is_bot": False, "first_name": "Sans", "last_name": "Pseudo"}
-MEMBER_KINDS = {"member": ChatMemberMember, "administrator": ChatMemberAdministrator,
-                "restricted": ChatMemberRestricted, "kicked": ChatMemberBanned, "left": ChatMemberLeft}
-ALLOWED_TAGS = {"b", "i", "u", "s", "a", "code", "pre", "tg-emoji", "blockquote", "strong", "em", "tg-spoiler"}
+BOSS = {"id": 8925708293, "is_bot": False, "first_name": "Flo", "username": "flo"}
+HOUR, DAY = 3600, 86400
 
 
-class StrictHTML(HTMLParser):
-    """Vérifie que le HTML envoyé serait accepté par Telegram (balises connues et bien fermées)."""
-
-    def __init__(self):
-        super().__init__()
-        self.stack = []
-
-    def handle_starttag(self, tag, attrs):
-        assert tag in ALLOWED_TAGS, f"balise interdite <{tag}>"
-        self.stack.append(tag)
-
-    def handle_endtag(self, tag):
-        assert self.stack and self.stack.pop() == tag, f"balise mal fermée </{tag}>"
+def reset(w):
+    """Mémoire vive remise à neuf entre deux tests (la base, elle, garde tout : chaque test a ses propres gens)."""
+    for state in (utils._cooldowns, antiflood._recent, antiflood._strikes, moderation.silenced, moderation._undone, ai._spent,
+                  ia._threads, games._barrel, games._duels, profil._tagged, profil._sent, profil._avatars, w.session.shown):
+        state.clear()
+    utils._admin_cache.update(ids=frozenset(), at=float("-inf"))
+    w.session.fail = None
+    w.session.calls.clear()
 
 
-def check_html(text):
-    parser = StrictHTML()
-    parser.feed(text)
-    parser.close()
-    assert not parser.stack, f"balises non fermées : {parser.stack}"
+class Brain:
+    """L'IA de test : répond toujours pareil (ou plante si on lui donne une exception) et retient ce qu'on lui demande."""
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    async def __call__(self, messages, max_tokens, models=ai.CHAT_MODELS, **options):
+        self.asked.append(messages)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return ai._safe(self.answer)
 
 
-class FakeSession(BaseSession):
-    def __init__(self):
-        super().__init__()
-        self.calls = []
-        self.status = {GROUP_ADMIN["id"]: "administrator"}
-        self.users = {u["id"]: u for u in (ADMIN, VICTIM, RANDOM, GROUP_ADMIN, NOUSER)}
-        self.permissions = {"can_send_messages": True, "can_send_photos": True, "can_send_videos": True,
-                            "can_send_polls": True, "can_invite_users": True}
+@contextmanager
+def brain(answer):
+    real, ai.complete = ai.complete, Brain(answer)
+    os.environ["GROQ_API_KEY"] = "test"
+    try:
+        yield ai.complete
+    finally:
+        ai.complete = real
+        del os.environ["GROQ_API_KEY"]
 
-    def of(self, kind):
-        return [c for c in self.calls if isinstance(c, kind)]
 
-    def member(self, user_id, status=None):
-        user = self.users.get(user_id, {"id": user_id, "is_bot": user_id == 9006812840, "first_name": f"U{user_id}"})
-        status = status or self.status.get(user_id, "member")
-        data = {"status": status, "user": user}
-        if status == "administrator":
-            for name, field in ChatMemberAdministrator.model_fields.items():
-                if field.is_required() and name not in data:
-                    data[name] = name not in ("can_be_edited", "is_anonymous")
-        if status == "restricted":
-            perms = {k: False for k in ChatMemberRestricted.model_fields if k.startswith("can_")}
-            data.update(perms, is_member=True, until_date=0)
-        if status == "kicked":
-            data["until_date"] = 0
-        return data
+def verdict(category, sure=95):
+    return json.dumps({"categorie": category, "sur": sure})
 
-    async def make_request(self, bot, method, timeout=None):
-        result = await self._respond(bot, method)
-        # Comme la vraie session : les objets renvoyés sont rattachés au bot
-        return result.as_(bot) if isinstance(result, Message) else result
 
-    async def _respond(self, bot, method):
-        self.calls.append(method)
-        now = int(time.time())
-        if isinstance(method, GetMe):
-            return User(id=9006812840, is_bot=True, first_name="FeurBot", username="feurzizibot")
-        if isinstance(method, GetChatMember):
-            data = self.member(method.user_id)
-            return MEMBER_KINDS[data["status"]].model_validate(data)
-        if type(method).__name__ == "SendAudio":
-            return Message(message_id=97, date=now, chat={"id": method.chat_id, "type": "private"},
-                           audio={"file_id": "AUDIO_FILE_ID", "file_unique_id": "a", "duration": 30})
-        if type(method).__name__ == "SendPhoto" and not isinstance(method.photo, str):
-            check_html(method.caption or "")
-            return Message(message_id=96, date=now, chat={"id": method.chat_id, "type": "supergroup"},
-                           photo=[{"file_id": "BOARD_FILE", "file_unique_id": "b", "width": 900, "height": 1400}])
-        if type(method).__name__.startswith("Send"):
-            check_html(getattr(method, "text", None) or getattr(method, "caption", None) or "")
-            return Message(message_id=99, date=now, chat={"id": method.chat_id, "type": "supergroup"}, text="ok")
-        if isinstance(method, GetChatAdministrators):
-            return [MEMBER_KINDS["administrator"].model_validate(self.member(uid, "administrator"))
-                    for uid in (ADMIN["id"], GROUP_ADMIN["id"])]
-        if isinstance(method, SetChatPermissions):
-            self.permissions = method.permissions.model_dump(exclude_none=True)
-            return True
-        if type(method).__name__ in ("SetMessageReaction", "SetMyCommands", "DeleteMyCommands", "AnswerInlineQuery", "SendChatAction"):
-            return True
-        if type(method).__name__ == "GetUserProfilePhotos":
-            return UserProfilePhotos(total_count=0, photos=[])
-        if type(method).__name__ == "EditMessageMedia" and method.inline_message_id:
-            return True
-        if type(method).__name__ == "EditMessageMedia":
-            return Message(message_id=method.message_id, date=now, chat={"id": method.chat_id, "type": "supergroup"}, text="ok")
-        if isinstance(method, (DeleteMessage, PinChatMessage, UnpinChatMessage)):
-            return True
-        if isinstance(method, EditMessageText):
-            check_html(method.text)
-            return Message(message_id=method.message_id, date=now, chat={"id": method.chat_id, "type": "supergroup"}, text="ok")
-        if isinstance(method, (DeleteMessages, AnswerCallbackQuery)):
-            return True
-        if isinstance(method, ForwardMessage):
-            return Message(message_id=98, date=now, chat={"id": method.chat_id, "type": "private"}, text="fwd")
-        if isinstance(method, BanChatMember):
-            self.status[method.user_id] = "kicked"
-            return True
-        if isinstance(method, UnbanChatMember):
-            if self.status.get(method.user_id) == "kicked":
-                self.status[method.user_id] = "left"
-            return True
-        if isinstance(method, RestrictChatMember):
-            self.status[method.user_id] = "member" if method.permissions.can_send_messages else "restricted"
-            return True
-        if isinstance(method, GetChat):
-            return ChatFullInfo(
-                id=CHAT, type="supergroup", title="ꜰᴇᴜʀᴄʜᴀᴛ", accent_color_id=6, max_reaction_count=11,
-                accepted_gift_types={"unlimited_gifts": False, "limited_gifts": False,
-                                     "unique_gifts": False, "premium_subscription": False, "gifts_from_channels": False},
-                permissions=self.permissions,
-            )
-        if isinstance(method, GetChatMemberCount):
-            return 42
-        raise AssertionError(f"appel API inattendu : {type(method).__name__}")
+def near(value, seconds):
+    return value is not None and abs((value if isinstance(value, (int, float)) else value.timestamp()) - (time.time() + seconds)) < 5
 
-    async def close(self):
+
+# ---------------------------------------------------------------- Socle
+
+
+async def test_durees(w):
+    assert utils.parse_duration("1h30m") == 5400 and utils.parse_duration("1d") == utils.parse_duration("1j") == DAY
+    assert utils.parse_duration("2W") == 14 * DAY and utils.parse_duration("spam") is None and utils.parse_duration("10") is None
+    assert utils.format_duration(5400) == "1h 30min" and utils.format_duration(None) == "définitif"
+
+
+async def test_menu_et_commandes(w):
+    """Chaque commande du menu a bien un code derrière, et celles de l'équipe sont toutes protégées."""
+    handled = {
+        name for router in w.dp.sub_routers for handler in router.message.handlers
+        for flt in handler.filters for name in (flt.callback.commands if isinstance(flt.callback, Command) else ())
+        if router.name != "help" or handler.callback.__name__ == "cmd_help"
+    }
+    menu = {name for group in (commands.PUBLIC, commands.STAFF, commands.ADMIN) for name, _ in group}
+    assert menu <= handled, f"au menu mais sans code : {menu - handled}"
+    reserved = {name for group in (commands.STAFF, commands.ADMIN) for name, _ in group}
+    assert reserved <= set(help_module.STAFF_ONLY), reserved - set(help_module.STAFF_ONLY)
+    assert not {name for name, _ in commands.PUBLIC} & set(help_module.STAFF_ONLY)
+
+    modo = await w.person("Modo")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    w.session.calls.clear()
+    await commands.sync_commands(w.bot, w.cfg, w.db)
+    menus = {type(c.scope).__name__ + str(getattr(c.scope, "user_id", "")): {b.command: b.is_ephemeral for b in c.commands} for c in w.of("SetMyCommands")}
+    public, team = menus["BotCommandScopeDefault"], menus[f"BotCommandScopeChatMember{modo['id']}"]
+    everything = menus[f"BotCommandScopeChatMember{BOSS['id']}"]
+    assert "ban" not in public and "ban" in team and "reglages" not in team and "reglages" in everything
+    assert public["help"] is True and public["flocko"] is None, "seules les réponses privées ont une commande invisible"
+
+
+async def test_aide(w):
+    member, modo = await w.person("Membre"), await w.person("Modo")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    asked = await w.say(member, "/help")
+    assert not w.public() and asked["message_id"] in w.deleted(), "l'aide ne regarde que celui qui la demande"
+    text = w.whispers(member)[0]
+    assert "/flocko" in text and "@feurzizibot" in text and "/ban" not in text and "{" not in text
+    await w.say(modo, "/help")
+    assert "/ban" in w.whispers(modo)[0] and "/reglages" not in w.whispers(modo)[0]
+    await w.dm(BOSS, "/start")
+    assert "alertes" in w.whispers(BOSS)[0] and "/reglages" in w.whispers(BOSS)[1]
+    await w.dm(member, "/start musique")
+    assert "sans envoyer" in w.whispers(member)[0]
+
+
+async def test_prive_reserve_aux_membres(w):
+    stranger = await w.person("Inconnu", messages=None, status="left")
+    with brain("salut") as asked:
+        for command in ("/quoi", "/notes", "/ia raconte", "/top", "/profil", "/help"):
+            await w.dm(stranger, command)
+            assert not w.whispers(stranger) and not w.of("SendPhoto"), f"{command} marche pour un inconnu"
+    assert not asked.asked, "un inconnu a consommé l'IA"
+
+
+async def test_reponse_privee_de_secours(w):
+    """Si Telegram refuse le message éphémère, la réponse passe en public puis s'efface."""
+    member = await w.person()
+    w.session.fail = lambda m: TelegramBadRequest(method=m, message="refusé") if getattr(m, "ephemeral_message_parameters", None) else None
+    await w.say(member, "/help")
+    assert w.public()
+
+
+async def test_deuxieme_essai(w):
+    """Telegram demande d'attendre, ou tousse : on réessaie une fois, mais jamais un envoi de message après une panne."""
+    failures = []
+
+    async def attempt(method_name, error):
+        failures.append(0)
+
+        async def request(bot, method):
+            failures[-1] += 1
+            if failures[-1] == 1:
+                raise error(method)
+            return "ok"
+
+        method = type(method_name, (), {})()
+        return await middlewares.RetryMiddleware()(request, w.bot, method)
+
+    def wait(method):
+        return TelegramRetryAfter(method=method, message="wait", retry_after=0)
+
+    def down(method):
+        return TelegramServerError(method=method, message="Bad Gateway")
+
+    real, middlewares.asyncio.sleep = asyncio.sleep, lambda _: real(0)
+    try:
+        assert await attempt("BanChatMember", wait) == "ok" and await attempt("BanChatMember", down) == "ok"
+        assert await attempt("SendMessage", wait) == "ok"
+        try:
+            await attempt("SendMessage", down)
+        except TelegramServerError:
+            pass
+        else:
+            raise AssertionError("un message pourrait partir en double")
+    finally:
+        middlewares.asyncio.sleep = real
+
+
+# ---------------------------------------------------------------- Modération
+
+
+async def test_ban_par_pseudo(w):
+    victim, member = await w.person("Victime", username="victim"), await w.person("Membre")
+    await w.say(member, ".ban @victim")
+    assert not w.of("BanChatMember") and w.public()[0] in jokes.QUIPS["not_admin"], "un membre a pu bannir"
+
+    command = await w.say(BOSS, ".ban @VICTIM 1h pub en masse")
+    ban = w.of("BanChatMember")[0]
+    assert ban.user_id == victim["id"] and near(ban.until_date, HOUR)
+    assert "Ban" in w.public()[0] and "pub en masse" in w.public()[0] and "1h" in w.public()[0]
+    assert w.whispers(BOSS)[0].startswith(f"#BAN #id{victim['id']}"), "pas de log"
+    assert w.deleted() == {command["message_id"]} and list(w.buttons()) == ["🆓 Annuler"]
+
+    await w.press(member, "Annuler")
+    assert w.alerts() and not w.of("UnbanChatMember"), "un membre a annulé"
+    await w.press(BOSS, "Annuler")
+    assert w.of("UnbanChatMember") and "Déban" in w.of("EditMessageText")[0].text and not w.buttons()
+    assert "annulation du ban" in (await w.db.last_action(victim["id"], "unban"))["reason"]
+
+
+async def test_mute_en_reponse(w):
+    victim, other = await w.person("Victime", username="mutee"), await w.person("Autre")
+    message = await w.say(victim, "du spam")
+    command = await w.say(BOSS, "/mute 30m flood", reply_to=message)
+    mute = w.of("RestrictChatMember")[0]
+    assert mute.user_id == victim["id"] and near(mute.until_date, 1800) and not mute.permissions.can_send_messages
+    names = [type(c).__name__ for c in w.session.calls]
+    assert names.index("ForwardMessage") < names.index("DeleteMessages"), "la preuve doit partir avant la suppression"
+    assert w.deleted() == {command["message_id"], message["message_id"]}
+
+    innocent = await w.say(other, "message innocent")
+    await w.say(BOSS, ".demute @mutee")
+    assert w.of("RestrictChatMember")[0].permissions.can_send_messages
+    command = await w.say(BOSS, ".mute @mutee 1h", reply_to=innocent)
+    assert w.deleted() == {command["message_id"]}, "le message de quelqu'un d'autre a été effacé"
+    await w.say(BOSS, ".MUTE Sans Pseudo 1h", entities=[{"type": "text_mention", "offset": 6, "length": 11, "user": other}])
+    assert w.of("RestrictChatMember")[0].user_id == other["id"]
+
+
+async def test_mute_boutons_de_duree(w):
+    victim, member = await w.person("Victime"), await w.person("Membre")
+    await w.say(BOSS, f".mute {victim['id']}")
+    assert w.of("RestrictChatMember")[0].until_date is None and "définitif" in w.public()[0]
+    assert list(w.buttons()) == ["1 h", "24 h", "7 j", "🆓 Annuler"]
+    await w.press(member, "24 h")
+    assert w.alerts() and not w.of("RestrictChatMember"), "un membre a changé la durée"
+    await w.press(BOSS, "24 h")
+    assert near(w.of("RestrictChatMember")[0].until_date, DAY) and "1j" in w.of("EditMessageText")[0].text
+    assert (await w.db.last_action(victim["id"], "mute"))["duration"] == DAY
+    undo = next(b.callback_data for b in sum(list(w.session.shown.values())[-1][2].inline_keyboard, []) if "Annuler" in b.text)
+    await asyncio.gather(w.click(BOSS, undo), w.click(BOSS, undo))
+    assert len([a for a in await w.db.user_actions(victim["id"]) if a["action"] == "unmute"]) == 1, "double clic compté deux fois"
+    await w.click(BOSS, undo.replace("undo", "dur") + ":3600")
+    assert w.alerts() and not w.of("RestrictChatMember"), "un mute annulé ne doit pas revenir"
+
+
+async def test_erreurs_de_sanction(w):
+    group_admin = await w.person("Chef", status="administrator")
+    await w.person("Victime", username="cible")
+    for text, expected in ((f".ban {group_admin['id']}", "admin du groupe"), (".mute @cible 10s", "30s et 366j"),
+                           (".demute @cible", "Pas mute"), (".deban @cible", "Pas banni"), (".ban", "Réponds à un message"),
+                           (".mute @flo", "toi-même"), (f".kick {BOT_ID}", "Me sanctionner")):
+        command = await w.say(BOSS, text)
+        assert expected in w.whispers(BOSS)[0] and not w.public(), (text, w.whispers(BOSS), w.public())
+        assert command["message_id"] in w.deleted() and not w.of("BanChatMember") and not w.of("RestrictChatMember")
+    await w.say(BOSS, ".ban @inconnu")
+    assert w.reactions() == ["🤷"] and not w.public() and not w.whispers(BOSS)
+
+
+async def test_modos(w):
+    modo, other, victim = await w.person("Modo"), await w.person("Autre modo"), await w.person("Victime")
+    await w.say(victim, f"/mod {victim['id']}")
+    assert not await w.db.is_mod(victim["id"]), "un membre s'est nommé modo"
+    for someone in (modo, other):
+        await w.say(BOSS, f"/mod {someone['id']}")
+        assert await w.db.is_mod(someone["id"]) and w.of("SetMyCommands") and "/start" in w.public()[0]
+    await w.say(modo, f"/kick {victim['id']} dehors")
+    assert w.of("BanChatMember") and w.of("UnbanChatMember") and not w.buttons()
+    for text in (f"/ban {other['id']}", f"/ban {BOSS['id']}", f"/mod {victim['id']}", "/reglages", "/backup"):
+        await w.say(modo, text)
+        assert not w.of("BanChatMember") and not w.of("SendDocument") and not w.public(), text
+        utils._cooldowns.clear()
+    await w.say(BOSS, f"/unmod {modo['id']}")
+    assert not await w.db.is_mod(modo["id"]) and w.of("DeleteMyCommands")
+    await w.say(modo, f"/ban {victim['id']}")
+    assert not w.of("BanChatMember"), "un ancien modo peut encore bannir"
+
+
+async def test_warns(w):
+    victim, member = await w.person("Victime"), await w.person("Membre")
+    message = await w.say(victim, "une bêtise")
+    command = await w.say(BOSS, "/warn insultes", reply_to=message)
+    sent = [c for c in w.of("SendMessage") if c.chat_id == CHAT][0]
+    assert "Warn 1/3" in sent.text and "insultes" in sent.text and sent.reply_parameters.message_id == message["message_id"]
+    assert w.deleted() == {command["message_id"]}
+    await w.press(member, "Retirer")
+    assert w.alerts() and len(await w.db.user_warns(victim["id"])) == 1
+    await w.press(BOSS, "Retirer")
+    assert not await w.db.user_warns(victim["id"])
+    for count in (1, 2):
+        await w.say(BOSS, f"/warn {victim['id']}")
+        assert f"Warn {count}/3" in w.public()[0] and not w.of("RestrictChatMember")
+    await w.say(BOSS, f"/warn {victim['id']}")
+    assert near(w.of("RestrictChatMember")[0].until_date, DAY) and "1j" in w.public()[0]
+    assert not await w.db.user_warns(victim["id"]), "le compteur doit repartir à zéro"
+
+
+async def test_fiche_et_gestes(w):
+    victim, member = await w.person("Victime", username="fichee"), await w.person("Membre")
+    await w.say(victim, "bonjour")
+    renamed = {**victim, "username": "fichee2", "first_name": "Nouveau nom"}
+    w.session.users[victim["id"]] = renamed
+    await w.say(renamed, "j'ai changé")
+    assert not w.public(), "les changements de nom ne s'annoncent que si on l'active"
+    await w.say(member, "/info @fichee2")
+    assert not w.whispers(member), "un membre a lu une fiche"
+    await w.say(BOSS, "/info @fichee")
+    card = w.whispers(BOSS)[0]
+    assert not w.public() and "@fichee2 — actuel" in card and "@fichee — du" in card and "Victime — du" in card, card
+    assert card.count("\n", 0, card.index("<blockquote")) == 4 and "<b>52</b> messages" in card
+    await w.press(member, "Mute 24 h")
+    assert w.alerts() and not w.of("RestrictChatMember"), "un membre a utilisé la fiche"
+    await w.press(BOSS, "Mute 24 h")
+    assert near(w.of("RestrictChatMember")[0].until_date, DAY) and not w.public()
+    assert "Mute" in w.of("EditEphemeralMessageText")[0].text and w.whispers(BOSS)[0].startswith("#MUTE")
+    await w.say(BOSS, "/info @fichee2")
+    await w.press(BOSS, "Libérer")
+    assert w.of("RestrictChatMember")[0].permissions.can_send_messages
+    await w.say(BOSS, "/info @fichee2")
+    await w.press(BOSS, "Warn")
+    assert "Warn 1/3" in w.public()[0], "un warn sans prévenir la personne ne sert à rien"
+    await w.say(BOSS, "/info @flo")
+    assert not w.buttons(), "pas de boutons de sanction sur l'équipe"
+    await w.say(BOSS, "/logs")
+    assert "Dernières sanctions" in w.whispers(BOSS)[0] and not w.public()
+
+
+async def test_signalement(w):
+    troll, member, modo = await w.person("Troll"), await w.person("Témoin"), await w.person("Modo")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    bad = await w.say(troll, "message horrible")
+    await w.say(member, "/report")
+    assert "Réponds au message" in w.whispers(member)[0]
+    command = await w.say(member, "/report", reply_to=bad)
+    assert {c.chat_id for c in w.of("ForwardMessage")} >= {BOSS["id"], modo["id"]}
+    assert "Signalement" in w.whispers(BOSS)[0] and "Témoin" in w.whispers(BOSS)[0] and not w.public()
+    assert command["message_id"] in w.deleted() and "prévenue" in w.whispers(member)[0]
+    await w.say(member, "/report", reply_to=bad)
+    assert not w.of("ForwardMessage"), "un signalement par minute"
+    await w.press(modo, "Supprimer")
+    assert w.deleted() == {bad["message_id"]}
+    utils._cooldowns.clear()
+    await w.say(member, "@admin regardez ça", reply_to=bad)
+    assert w.of("ForwardMessage") and w.reactions() == ["🫡"] and not w.deleted()
+    await w.press(BOSS, "Bannir")
+    assert w.of("BanChatMember")[0].user_id == troll["id"] and "Ban" in w.of("EditMessageText")[0].text
+
+
+async def test_menage(w):
+    member = await w.person()
+    first = await w.say(member, "un")
+    await w.say(member, "deux")
+    await w.say(member, "/purge", reply_to=first)
+    assert not w.of("DeleteMessages"), "un membre a purgé"
+    last = await w.say(BOSS, "/purge", reply_to=first)
+    assert w.deleted() == set(range(first["message_id"], last["message_id"] + 1)) and w.whispers(BOSS)[0].startswith("#PURGE")
+    message = await w.say(member, "trois")
+    command = await w.say(BOSS, "/del", reply_to=message)
+    assert w.deleted() == {message["message_id"], command["message_id"]}
+    command = await w.say(BOSS, "/pin", reply_to=message)
+    assert w.of("PinChatMessage") and w.deleted() == {command["message_id"]} and not w.public()
+    await w.say(BOSS, "/unpin")
+    assert w.of("UnpinChatMessage") and not w.public()
+
+
+async def test_sanctions_a_la_main(w):
+    victim, chief = await w.person("Victime"), await w.person("Chef", status="administrator")
+    await w.change(victim, "member", "kicked", by=chief)
+    assert await w.db.last_action(victim["id"], "ban") and "à la main" in w.whispers(BOSS)[0]
+    leaver = await w.person("Partant")
+    await w.change(leaver, "member", "left")
+    assert await w.db.last_action(leaver["id"], "leave") and not w.of("SendMessage")
+
+
+async def test_admin_anonyme(w):
+    await w.say({"id": 1087968824, "is_bot": True, "first_name": "Group", "username": "GroupAnonymousBot"}, ".ban @x",
+                sender_chat={"id": CHAT, "type": "supergroup", "title": "feurchat"})
+    assert "Rester anonyme" in w.public()[0]
+
+
+# ---------------------------------------------------------------- Anti-flood et videur
+
+
+async def _burst(w, user, texts):
+    calls = []
+    for text in texts:
+        await w.say(user, text)
+        calls += w.session.calls
+    w.session.calls[:] = calls
+
+
+async def test_antiflood(w):
+    await w.db.set_setting("antiflood", "normal")
+    try:
+        fast, copier, chief = await w.person("Rapide"), await w.person("Copieur"), await w.person("Chef", status="administrator")
+        await _burst(w, fast, [f"je parle vite {i}" for i in range(5)])
+        assert not w.of("RestrictChatMember"), "5 messages rapides ne sont pas du flood"
+        await _burst(w, fast, ["encore", "et encore", "toujours plus"])
+        assert len(w.of("RestrictChatMember")) == 1 and near(w.of("RestrictChatMember")[0].until_date, 60)
+        assert len(w.deleted()) == 8 and "flood" in w.public()[0]
+        await w.say(fast, "je continue")
+        assert w.deleted() and not w.of("RestrictChatMember"), "ce qui arrive encore est effacé, sans deuxième sanction"
+        await w.press(BOSS, "Annuler")
+        await w.say(fast, "merci")
+        assert not w.deleted(), "mute annulé : ses messages doivent passer tout de suite"
+        await _burst(w, fast, [f"re {i}" for i in range(8)])
+        assert near(w.of("RestrictChatMember")[0].until_date, 600), "récidive : 10 min"
+
+        await _burst(w, copier, ["ACHÈTE MES CRYPTOS", "achète  mes cryptos", "salut", "Achète mes cryptos"])
+        assert not w.of("RestrictChatMember")
+        await _burst(w, copier, ["achète mes cryptos"])
+        assert w.of("RestrictChatMember"), "le même message 4 fois"
+        await _burst(w, chief, [f"annonce {i}" for i in range(12)])
+        assert not w.of("RestrictChatMember"), "l'équipe n'est jamais concernée"
+
+        album, muted = await w.person("Photographe"), []
+        for i in range(10):
+            await w.say(album, media_group_id="album1", photo=[{"file_id": f"P{i}", "file_unique_id": f"p{i}", "width": 9, "height": 9}])
+            muted += w.of("RestrictChatMember")
+        assert not muted, "un album n'est pas du flood"
+    finally:
+        await w.db.set_setting("antiflood", "off")
+
+
+async def test_videur_regles_simples(w):
+    newcomer = await w.person("Nouveau", messages=0)
+    chan = {"id": -1001, "type": "channel", "title": "Pub"}
+    traps = (
+        {"text": "va voir https://pub.example"},
+        {"text": "rejoins t.me/superpromo"},
+        {"text": "clique ici", "entities": [{"type": "text_link", "offset": 0, "length": 7, "url": "https://pub.example"}]},
+        {"text": "lis ça", "forward_origin": {"type": "channel", "date": 1, "chat": chan, "message_id": 5}},
+        {"contact": {"phone_number": "+33", "first_name": "X"}},
+        {"story": {"id": 1, "chat": chan}},
+        {"text": "/ia va sur pub.com"},
+    )
+    for trap in traps:
+        message = await w.say(newcomer, **trap)
+        assert message["message_id"] in w.deleted() and "5 premiers messages" in w.whispers(newcomer)[0], trap
+        assert not w.of("RestrictChatMember") and not w.public(), "une explication, pas de sanction"
+    assert w.db.messages_of(newcomer["id"]) == 0, "un message retiré ne compte pas : cinq pubs ne font pas un habitué"
+    assert not [row for row in await w.db.chat_lines() if row["user_id"] == newcomer["id"]]
+    for i in range(5):
+        await w.say(newcomer, f"bonjour {i}")
+        assert not w.deleted()
+    await w.say(newcomer, "regardez https://youtu.be/x")
+    assert not w.deleted(), "après 5 messages, on lui fait confiance"
+
+    chief = await w.person("Chef", messages=0)
+    await w.change(chief, "member", "administrator")
+    await w.say(chief, "https://feurbox.example")
+    assert not w.deleted(), "l'équipe n'est jamais vérifiée, même un admin nommé à l'instant"
+    await w.change(chief, "administrator", "member")
+    await w.say(chief, "https://feurbox.example")
+    assert w.deleted(), "il n'est plus admin"
+    await w.db.set_setting("videur", False)
+    await w.say(await w.person("Autre", messages=0), "https://ok.example")
+    assert not w.deleted()
+    await w.db.set_setting("videur", True)
+
+
+async def test_videur_message_modifie(w):
+    sneaky = await w.person("Malin", messages=1)
+    message = w.message(sneaky, "salut https://pub.example", edit_date=int(time.time()))
+    w.session.calls.clear()
+    await w.feed(edited_message=message)
+    assert w.deleted() == {message["message_id"]}, "ajouter la pub après coup doit échouer"
+
+
+async def test_videur_canal(w):
+    """Un canal qui écrit dans le groupe : pas de pub, sauf le canal lié au groupe."""
+    bot_user = {"id": 136817688, "is_bot": True, "first_name": "Channel"}
+    channel = {"id": -100777, "type": "channel", "title": "Canal"}
+    await w.say(bot_user, "https://pub.example", sender_chat=channel)
+    assert w.deleted()
+    await w.say(bot_user, "salut", sender_chat=channel)
+    assert not w.deleted()
+    w.session.linked = -100777
+    await w.say(bot_user, "https://notre-site.example", sender_chat=channel)
+    assert not w.deleted()
+
+
+async def test_videur_ia(w):
+    seller, modo = await w.person("Vendeur", messages=0), await w.person("Modo")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    with brain(verdict("vente")) as judge:
+        await _burst(w, seller, ["weed livraison dispo en mp", "livraison rapide", "0", "/flocko"])
+        assert len(w.of("RestrictChatMember")) == 1 and near(w.of("RestrictChatMember")[0].until_date, DAY)
+        cards = [text for text in w.whispers(BOSS) if "Videur" in text]
+        assert len(cards) == 1 and "vente" in cards[0] and "weed livraison" in cards[0], "une seule alerte par rafale"
+        assert any("Videur" in text for text in w.whispers(modo)) and "libère" in w.whispers(seller)[0] and not w.public()
+        assert w.db.messages_of(seller["id"]) == 0
+        await w.press(modo, "Libérer")
+        assert w.of("RestrictChatMember")[0].permissions.can_send_messages
+        asked = len(judge.asked)
+        await w.say(seller, "en fait je suis gentil")
+        assert not w.deleted() and len(judge.asked) == asked, "libéré par l'équipe : on ne le revérifie plus"
+
+    for answer in (verdict("ok"), verdict("pub", 60), "pas du json", ai.AIError("panne"), '{"categorie": "pub"}'):
+        utils._cooldowns.clear()
+        with brain(answer):
+            await w.say(await w.person("Normal", messages=0), "wsh qui est chaud pour un five dimanche")
+            assert not w.deleted() and not w.of("RestrictChatMember"), f"dans le doute, on laisse passer : {answer}"
+
+    with brain(verdict("pub")) as judge:
+        ai._spent.update(day=time.strftime("%Y-%m-%d"), videur=videur.AI_PER_DAY)
+        await w.say(await w.person("Tard", messages=0), "bonsoir")
+        assert not judge.asked, "quota du jour dépassé"
+        await w.say(await w.person("Ancien"), "rejoignez mon canal")
+        assert not judge.asked, "les habitués ne passent pas devant l'IA"
+
+
+async def test_bot_ajoute(w):
+    member, chief = await w.person("Membre"), await w.person("Chef", status="administrator")
+    for adder, banned in ((member, True), (chief, False)):
+        await w.join({"id": 7_000_000 + adder["id"], "is_bot": True, "first_name": "PubBot"}, by=adder)
+        assert bool(w.of("BanChatMember")) is banned
+        assert not w.public(), "on ne souhaite pas la bienvenue à un bot"
+
+
+# ---------------------------------------------------------------- Réglages
+
+
+async def test_reglages(w):
+    member = await w.person()
+    await w.say(member, "/reglages")
+    assert not w.of("SendMessage") or not w.buttons()
+    await w.click(member, "set:feur")
+    assert w.alerts() and await w.db.get_setting("feur", True), "un membre a changé un réglage"
+    await w.say(BOSS, "/reglages")
+    panel = w.buttons()
+    assert not w.public() and panel["🤡 Quoi → feur"] == "success" and panel["👤 Changements de nom"] == "danger"
+    assert panel["🌊 Anti-flood : off"] == "danger"
+    await w.press(BOSS, "Quoi → feur")
+    assert w.buttons()["🤡 Quoi → feur"] == "danger" and w.of("EditEphemeralMessageText")
+    await w.say(member, "quoi")
+    assert not w.public() and not w.reactions()
+    await w.press(BOSS, "Quoi → feur")
+    for mode in ("doux", "normal", "strict", "off"):
+        await w.press(BOSS, "Anti-flood")
+        assert await antiflood.get_mode(w.db) == mode
+    await w.press(BOSS, "Changements de nom")
+    await w.say({**member, "first_name": "Autre nom"}, "coucou")
+    assert "Membre → Autre nom" in w.public()[0]
+    await w.press(BOSS, "Changements de nom")
+    for switch, command in (("Jeux", "/roulette"), ("IA", "/ia salut")):
+        utils._cooldowns.clear()
+        await w.press(BOSS, switch)
+        await w.say(member, command)
+        assert "coup" in w.whispers(member)[0], (switch, w.whispers(member))
+        await w.press(BOSS, switch)
+
+
+# ---------------------------------------------------------------- Feur, titres, jeux
+
+
+async def test_feur(w):
+    member = await w.person("Victime")
+    await w.say(member, "attends quoi ?")
+    assert w.reactions() == ["🤡"] and w.public()[0] in jokes.QUOI_ANSWERS
+    await w.say(member, "quoi")
+    assert not w.public(), "pas deux répliques en 10 s"
+    await w.say(member, "koi")
+    assert "Victime certifiée" in w.public()[0] and "3 « quoi »" in w.public()[0]
+    assert jokes.analyze("quoi (pas de feur)").is_quoi and not jokes.analyze("pourquoi pas").is_quoi
+    assert "<tg-emoji" in premium.FEUR and premium.FEUR.count("<tg-emoji") == 4 and premium.GRAND_FEUR.count("<tg-emoji") == 24
+
+
+async def test_titres(w):
+    member, special = await w.person("Curieux", messages=8), await w.person("Spécial", messages=200)
+    await w.say(member, "neuf")
+    assert w.of("SetChatMemberTag")[0].tag == "Touriste" and not w.public()
+    await w.say(member, "dix")
+    assert w.of("SetChatMemberTag")[0].tag == "Curieux" and "devient <b>Curieux</b>" in w.public()[0]
+    await w.say(member, "onze", sender_tag="Curieux")
+    assert not w.of("SetChatMemberTag") and not w.public()
+    await w.say(special, "salut", sender_tag="Roi du kebab")
+    assert not w.of("SetChatMemberTag"), "une étiquette mise à la main est sacrée"
+    before = w.db.messages_of(special["id"])
+    await w.say(special, "/flocko")
+    assert w.db.messages_of(special["id"]) == before, "une commande n'est pas un message"
+    assert profil.title_of(0) == ("Fantôme", 1) and profil.title_of(2500) == ("Feur Suprême", None)
+    assert all(len(title) <= 16 for title in profil.TITLES.values()), "Telegram limite l'étiquette à 16 caractères"
+
+
+async def test_flocko(w):
+    member = await w.person()
+    await w.say(member, "/flocko")
+    first = await w.db.get_flocko(member["id"])
+    await w.say(member, "/flocko")
+    assert "⏳" in w.public()[0] and (await w.db.get_flocko(member["id"]))["rolls"] == 1, "un tirage toutes les 12 h"
+    await w.db.conn.execute("UPDATE flocko SET last_at = last_at - 43201, best = 100 WHERE user_id = ?", (member["id"],))
+    await w.say(member, "/flocko")
+    after = await w.db.get_flocko(member["id"])
+    assert after["rolls"] == 2 and after["best"] == 100 and first["best"] <= 100, "le record ne baisse jamais"
+
+
+async def test_roulette(w):
+    member, chief = await w.person("Joueur"), await w.person("Chef", status="administrator")
+    for _ in range(5):
+        shots = 0
+        while True:
+            utils._cooldowns.clear()
+            await w.say(member, "/roulette")
+            shots += 1
+            if w.of("RestrictChatMember"):
+                break
+            assert "Coup suivant" in w.public()[0]
+        assert shots <= 6 and "PAN" in w.public()[0] and near(w.of("RestrictChatMember")[0].until_date, 60)
+    games._barrel[:] = [False, True]
+    utils._cooldowns.clear()
+    await w.say(chief, "/roulette")
+    assert "gilet" in w.public()[0] and not w.of("RestrictChatMember")
+    await w.dm(member, "/roulette")
+    assert "Seulement dans le groupe" in w.whispers(member)[0]
+
+
+async def _duel(w, a, b):
+    utils._cooldowns.clear()
+    await w.say(a, f"/duel {b['id']}")
+    assert "défie" in w.public()[0]
+
+
+async def test_duel(w):
+    games.SUSPENSE, games.SHOOT_WITHIN = (0, 0), 0.2
+    a, b, other = await w.person("Alice"), await w.person("Bob"), await w.person("Curieux")
+    await _duel(w, a, b)
+    await w.press(other, "J'accepte")
+    assert w.alerts(), "quelqu'un d'autre a accepté"
+    await w.press(a, "J'accepte")
+    assert w.alerts(), "on n'accepte pas son propre défi"
+    accept = next(iter(b_ for row in list(w.session.shown.values())[-1][2].inline_keyboard for b_ in row)).callback_data
+    message = {**list(w.session.shown.values())[-1][0], "text": "duel"}
+    fights = [asyncio.create_task(w.click(b, accept, message)) for _ in range(2)]
+    await asyncio.sleep(0.05)
+    assert "🔫 Tirer" in w.buttons() and len(games._duels) == 1, "double clic : un seul duel"
+    shoot = accept.replace("duel:ok", "duel:shoot")
+    await w.click(other, shoot, message)
+    assert w.alerts() and not w.of("RestrictChatMember")
+    await asyncio.gather(w.click(a, shoot, message), w.click(b, shoot, message))
+    assert {w.session.status[someone["id"]] for someone in (a, b)} == {"restricted", "member"}, "deux tirs en même temps : un seul gagnant"
+    await asyncio.gather(*fights)
+    assert "🏆" in list(w.session.shown.values())[-1][1] and not w.buttons() and not games._duels
+
+    await _duel(w, a, other)
+    await w.press(other, "J'accepte")
+    assert "Deux lâches" in w.of("EditMessageText")[-1].text and not w.of("RestrictChatMember")
+    await _duel(w, a, other)
+    await w.press(other, "Je fuis")
+    assert "fuit" in w.of("EditMessageText")[0].text
+    await _duel(w, a, other)
+    stale = accept.rsplit(":", 1)[0].replace(str(b["id"]), str(other["id"])) + ":1000"
+    await w.click(other, stale)
+    assert "expiré" in w.of("EditMessageText")[0].text
+    await w.say(a, f"/duel {a['id']}")
+    assert "toi-même" in w.whispers(a)[0]
+
+
+# ---------------------------------------------------------------- Classements et cartes
+
+
+async def test_classements_en_base(w):
+    for table in ("flocko", "feur_stats", "activity"):
+        await w.db.conn.execute(f"DELETE FROM {table}")
+    a, b, c = [await w.person(name) for name in "ABC"]
+    for user, value, at in ((a, 50, 200), (b, 90, 300), (c, 50, 100)):
+        await w.db.conn.execute("INSERT INTO flocko VALUES (?, ?, 1, ?, ?, 1)", (user["id"], value, value, at))
+    order = [row["user_id"] for row in await w.db.board("flocko", 0, 10)]
+    assert order == [b["id"], c["id"], a["id"]], "à égalité, le premier arrivé passe devant"
+    assert [await w.db.board_place("flocko", user["id"]) for user in (b, c, a)] == [(90, 1), (50, 2), (50, 3)]
+    assert await w.db.board_place("flocko", 1) is None and await w.db.board_size("flocko") == 3
+    assert [row["user_id"] for row in await w.db.board("flocko", 1, 1)] == [c["id"]]
+    for user, count in ((a, 3), (b, 1)):
+        for _ in range(count):
+            await w.db.track_user(User(**user), active=True)
+            assert await w.db.add_feur(user["id"]) <= count
+    await w.db.conn.execute("INSERT INTO activity VALUES (?, '2020-01-01', 500)", (c["id"],))
+    assert [(r["user_id"], r["value"]) for r in await w.db.board("messages", 0, 10)] == [(a["id"], 3), (b["id"], 1)], "7 jours seulement"
+    assert await w.db.board_place("messages", b["id"]) == (1, 2) and await w.db.board_place("feur", a["id"]) == (3, 1)
+
+
+async def test_top_et_profil(w):
+    for table in ("flocko", "feur_stats"):
+        await w.db.conn.execute(f"DELETE FROM {table}")
+    member = await w.person("Joueur")
+    await w.say(member, "/topflocko")
+    assert "Personne au classement" in w.whispers(member)[0]
+    for i in range(14):
+        await w.db.save_flocko((await w.person(f"Joueur {i} 🔥"))["id"], i * 7)
+    utils._cooldowns.clear()
+    await w.say(member, "/topflocko")
+    photo = w.of("SendPhoto")[0]
+    assert photo.photo.data.startswith(b"\xff\xd8") and not photo.caption
+    assert w.buttons() == {"💬 Semaine": None, "🎯 Flocko": "danger", "🤡 Quoi": None, "⬅️ Suivant": None}
+    await w.press(member, "Suivant")
+    assert w.of("EditMessageMedia")[0].media.media.data.startswith(b"\xff\xd8") and "Précédent ➡️" in w.buttons()
+    utils._cooldowns.clear()
+    await w.say(member, "/topflocko")
+    assert isinstance(w.of("SendPhoto")[0].photo, str), "rien n'a changé : la même image est renvoyée"
+    await w.db.save_flocko(member["id"], 99)
+    utils._cooldowns.clear()
+    await w.say(member, "/topflocko")
+    assert not isinstance(w.of("SendPhoto")[0].photo, str), "un score a changé : il faut redessiner"
+    utils._cooldowns.clear()
+    await w.press(member, "Quoi")
+    assert w.of("AnswerCallbackQuery")[0].text and not w.of("EditMessageMedia"), "onglet vide"
+    await w.press(member, "Semaine")
+    assert not w.of("EditMessageMedia"), "pas plus d'une page par seconde"
+
+    await w.say(member, "/profil")
+    assert w.of("SendPhoto")[0].photo.data.startswith(b"\xff\xd8")
+    utils._cooldowns.clear()
+    await w.say(member, "/profil @personne")
+    assert w.reactions() == ["🤷"]
+
+
+async def test_images(w):
+    assert images.clean_name("ᴘᴇᴛɪᴛ ᴄʜᴀᴛ 🔥") == "PETIT CHAT" and images.clean_name("𝕸𝖆𝖝") == "Max"
+    assert images.clean_name("🍕🍕") == "Anonyme" and images.clean_name("Émilie\u200d") == "Émilie"
+    for value in ("0", "9 999 999"):
+        images.render_profile("W" * 80, "Feur Suprême", 1, "Plus rien au-dessus.", [images.Stat(value, "messages", 1)] * 3, b"pas une image")
+
+
+# ---------------------------------------------------------------- IA
+
+
+async def test_ia_conversation(w):
+    member, other = await w.person("Curieux"), await w.person("Autre")
+    await w.say(other, "les pâtes c'est surcoté")
+    with brain("Va sur https://pub.example et demande à @arnaque **vite** <script>") as ask:
+        question = await w.say(member, "/ia c'est quoi le débat ?")
+        text = w.public()[0]
+        assert "pub.example" not in text and "@arnaque" not in text and "<b>vite</b>" in text and "&lt;script&gt;" in text, text
+        assert "les pâtes" in ask.asked[0][0]["content"], "l'IA doit avoir lu la conversation"
+        await w.say(member, "/ia encore")
+        assert not w.public(), "8 s entre deux questions"
+        utils._cooldowns.clear()
+        answer = {**list(w.session.shown.values())[-1][0]}
+        await w.say(member, "et la suite ?", reply_to=answer)
+        assert [m["role"] for m in ask.asked[-1]] == ["system", "user", "assistant", "user"]
+        utils._cooldowns.clear()
+        await w.say(other, "t'en penses quoi FeurBot ?")
+        assert ask.asked[-1][-1]["content"] == "t'en penses quoi FeurBot ?" and w.public()
+        utils._cooldowns.clear()
+        await w.say(other, "/ia", reply_to=await w.say(member, "la pizza ananas"))
+        assert "la pizza ananas" in ask.asked[-1][-1]["content"] and question
+        await w.say(other, "/ia")
+        assert "/ia ta question" in w.whispers(other)[0]
+    utils._cooldowns.clear()
+    with brain(ai.AIError("panne")):
+        await w.say(member, "/ia salut")
+        assert "sieste" in w.whispers(member)[0] and not w.public()
+
+
+async def test_ia_budget(w):
+    glutton, other = await w.person("Goulu"), await w.person("Autre")
+    with brain("ok") as ask:
+        for _ in range(ai.PER_PERSON + 3):
+            utils._cooldowns.clear()
+            await w.say(glutton, "/ia encore")
+        assert len(ask.asked) == ai.PER_PERSON and "À demain" in w.whispers(glutton)[0]
+        utils._cooldowns.clear()
+        await w.say(other, "/ia et moi ?")
+        assert w.public(), "les autres peuvent encore"
+        ai._spent["chat"] = ai.PER_DAY
+        utils._cooldowns.clear()
+        await w.say(other, "/ia et là ?")
+        assert not w.public(), "le reste du quota est gardé pour le résumé"
+
+
+async def test_clash(w):
+    member, target = await w.person("Moqueur"), await w.person("Cible")
+    await w.say(target, "je suis le meilleur en cuisine")
+    with brain("Tu cuisines comme tu écris : avec les pieds.") as ask:
+        await w.say(member, f"/clash {target['id']}")
+        assert "avec les pieds" in w.public()[0] and "le meilleur en cuisine" in ask.asked[0][-1]["content"]
+        assert "origine" in ask.asked[0][0]["content"], "les limites de la vanne doivent être dites"
+        utils._cooldowns.pop(f"clash:{member['id']}")
+        await w.say(member, f"/clash {target['id']}")
+        assert not w.public(), "pas d'acharnement : une vanne par minute sur la même personne"
+    utils._cooldowns.clear()
+    await w.say(member, f"/clash {target['id']}")
+    assert "espèce de" in w.public()[0], "sans IA, l'insulte vieille France"
+
+
+async def test_quoi_de_neuf(w):
+    absent, talker = await w.person("Absent"), await w.person("Pipelette")
+    await w.say(absent, "je reviens")
+    with brain("• 🍕 Débat : tout le monde a tort") as ask:
+        await w.say(absent, "/quoi")
+        assert "Rien de neuf" in w.whispers(absent)[0] and not ask.asked
+        for i in range(6):
+            await w.say(talker, f"nouvelle {i}")
+        await w.say(absent, "/quoi")
+        assert "raté 6 messages" in w.whispers(absent)[0] and "tout le monde a tort" in w.whispers(absent)[0] and not w.public()
+        assert "je reviens" not in ask.asked[-1][-1]["content"], "seulement depuis son dernier message"
+        await w.dm(absent, "/quoi")
+        assert "raté 6 messages" in w.whispers(absent)[0], "marche aussi en privé pour un membre"
+
+
+async def test_resume(w):
+    member = await w.person("Victime")
+    await w.db.conn.execute("DELETE FROM chat_log")
+    await w.db.set_setting("resume_last_id", 0)
+    for i in range(11):
+        await w.say(member, f"on parle de pâtes {i}")
+    await w.say(member, sticker={"file_id": "S", "file_unique_id": "s", "type": "regular", "width": 9, "height": 9,
+                                 "is_animated": False, "is_video": False, "emoji": "😂"})
+    await w.say(member, "/flocko")
+    assert (await w.db.chat_lines())[-1]["text"] == "[sticker 😂]", "les commandes ne racontent rien"
+    with brain("Grosse journée : **Victime** a parlé de pâtes.") as ask:
+        await w.say(member, "/resume")
+        assert not ask.asked, "un membre a lancé le résumé"
+        await w.say(BOSS, "/resume")
+        assert w.public()[0].startswith("<b>📰 Le résumé du jour</b>") and "<b>Victime</b>" in w.public()[0]
+        assert "Victime: on parle de pâtes 3" in ask.asked[-1][-1]["content"]
+        await w.say(BOSS, "/resume")
+        assert "Rien à résumer" in w.whispers(BOSS)[0]
+    assert await w.db.chat_lines(), "gardés 48 h, pour /quoi"
+    await w.db.conn.execute("UPDATE chat_log SET at = at - ?", (49 * HOUR,))
+    await w.db.forget_old_lines()
+    assert not await w.db.chat_lines(), "effacés au-delà de 48 h"
+
+
+async def test_sondage(w):
+    member = await w.person()
+    with brain("Un frigo **vide**, tu fais quoi ?\n1. Je pleure\n- Je commande\n• « Je mange le frigo »\nJe pleure") as ask:
+        await w.say(member, "/sondage")
+        assert not ask.asked
+        await w.say(BOSS, "/sondage")
+        poll = w.of("SendPoll")[0]
+        assert poll.chat_id == CHAT and poll.is_anonymous and poll.question == "Un frigo **vide**, tu fais quoi ?"
+        assert [o.text for o in poll.options] == ["Je pleure", "Je commande", "Je mange le frigo"]
+        await w.say(BOSS, "/sondage")
+        assert "Un frigo" in ask.asked[-1][-1]["content"], "les questions déjà posées doivent être évitées"
+    with brain("désolé je ne peux pas"):
+        await w.say(BOSS, "/sondage")
+        assert not w.of("SendPoll") and "sieste" in w.whispers(BOSS)[0]
+
+
+async def test_rendez_vous(w):
+    """Les boucles du jour : à l'heure dite, sans mourir si la tâche plante, et muettes si on les a coupées."""
+    done = []
+
+    async def job():
+        done.append(1)
+        raise RuntimeError("panne volontaire du test")
+
+    waits, real = [], utils.asyncio.sleep
+
+    async def fast(delay):
+        waits.append(delay)
+        if len(waits) > 2:
+            raise asyncio.CancelledError
+        await real(0)
+
+    utils.asyncio.sleep = fast
+    utils.log.disabled = True
+    try:
+        await utils.every_day(4, w.cfg, job)
+    except asyncio.CancelledError:
         pass
+    finally:
+        utils.asyncio.sleep = real
+        utils.log.disabled = False
+    assert len(done) == 2 and all(0 < delay <= DAY + HOUR for delay in waits), (done, waits)
 
-    async def stream_content(self, *args, **kwargs):
-        raise NotImplementedError
+
+# ---------------------------------------------------------------- Notes, accueil, sauvegardes, musique
 
 
-async def main():
-    # --- Durées ---
-    assert parse_duration("1m") == 60
-    assert parse_duration("1h") == 3600
-    assert parse_duration("1d") == parse_duration("1j") == 86400
-    assert parse_duration("1h30m") == 5400
-    assert parse_duration("2W") == 2 * 604800
-    assert parse_duration("spam") is None and parse_duration("10") is None
-    assert format_duration(5400) == "1h 30min" and format_duration(None) == "définitif"
+async def test_notes(w):
+    member = await w.person("Lecteur")
+    await w.say(member, "/save pub texte")
+    assert not await w.db.get_snippet("note", "pub"), "un membre a créé une note"
+    await w.say(BOSS, "/save Regles Sois sympa {name}", entities=[{"type": "bold", "offset": 13, "length": 4}])
+    assert "#regles" in w.whispers(BOSS)[0] and not w.public()
+    for text in ("#regles", "/rules"):
+        await w.say(member, text)
+        assert w.public() == ["<b>Sois</b> sympa Lecteur"], w.public()
+    await w.say(member, "/notes")
+    assert "#regles" in w.whispers(member)[0] and not w.public()
+    await w.say(BOSS, "/save", reply_to=None)
+    assert "/save nom" in w.whispers(BOSS)[0]
+    await w.say(BOSS, "/clear regles")
+    await w.say(member, "#regles")
+    assert not w.public()
 
-    cfg = load_config()
-    assert cfg.chat_id == CHAT and cfg.log_chat_id == ADMIN["id"]
 
-    db = Database(cfg.db_path, cfg.tz)
-    await db.connect()
-    session = FakeSession()
+async def test_accueil(w):
+    await w.say(BOSS, "/welcome reset")
+    await w.say(BOSS, "/welcome add Coucou {name}, on est {count} sur {chat} !")
+    assert len((await welcome.get_welcome(w.db))["texts"]) == len(welcome.DEFAULT_TEXTS) + 1
+    await w.say(BOSS, "/welcome del 1")
+    texts = (await welcome.get_welcome(w.db))["texts"]
+    picks = [welcome.pick_text(texts) for _ in range(30)]
+    assert len(texts) == len(welcome.DEFAULT_TEXTS) and all(a != b for a, b in zip(picks, picks[1:])), "deux fois le même d'affilée"
+    await w.say(BOSS, "/welcome Salut {name}")
+    first, second = await w.person("Petit", messages=None), await w.person("Second", messages=None)
+    link = {"invite_link": "https://t.me/+abc", "creator": BOSS, "creates_join_request": False, "is_primary": False,
+            "is_revoked": False, "name": "Lien TikTok"}
+    await w.join(first, invite_link=link)
+    assert w.public() == ["Salut Petit"] and "Lien TikTok" in (await w.db.last_action(first["id"], "join"))["reason"]
+    greeting = await w.db.get_setting("last_welcome")
+    await w.join(second)
+    assert w.public() == ["Salut Second"] and w.deleted() == set(greeting), "le nouvel accueil remplace le précédent"
+    for service in ({"new_chat_members": [first]}, {"left_chat_member": first}):
+        message = await w.say(first, **service)
+        assert w.deleted() == {message["message_id"]}, "les messages « a rejoint / est parti » s'effacent"
 
-    bot = Bot("9006812840:TEST", session=session, default=DefaultBotProperties(parse_mode="HTML"))
-    dp = build_dispatcher(cfg, db)
-    await db.set_setting("motinterdit_on", False)
-    await db.set_setting("antiflood", "off")  # les tests envoient des rafales : on l'active seulement pour son test
-    passive.EASTER_EGG_CHANCE = 0
-    fun.HACK_DELAY = 0
-    used = dp.resolve_used_update_types()
-    assert {"message", "chat_member", "my_chat_member", "callback_query"} <= set(used), used
-
-    counter = iter(range(1, 10_000))
-
-    async def send(user, text=None, chat=CHAT, reply_to=None, **extra):
-        n = next(counter)
-        msg = {"message_id": n, "date": int(time.time()), "from": user,
-               "chat": {"id": chat, "type": "supergroup" if chat == CHAT else "private", "title": "feurchat"}}
-        if text is not None:
-            msg["text"] = text
-        if reply_to:
-            msg["reply_to_message"] = reply_to
-        msg.update(extra)
-        session.calls.clear()
-        await dp.feed_update(bot, Update(update_id=n, message=msg))
-        return msg
-
-    def replies():
-        return [c.text for c in session.of(SendMessage)]
-
-    def undo_button():
-        markups = [c.reply_markup for c in session.of(SendMessage) if c.reply_markup]
-        assert len(markups) == 1, "il faut exactement un bouton Annuler"
-        button = markups[0].inline_keyboard[0][0]
-        assert "Annuler" in button.text or "Retirer" in button.text
-        return button.callback_data
-
-    async def click(user, data):
-        n = next(counter)
-        session.calls.clear()
-        await dp.feed_update(bot, Update(update_id=n, callback_query={
-            "id": str(n), "from": user, "chat_instance": "ci", "data": data,
-            "message": {"message_id": 500, "date": int(time.time()), "text": "🔨 Ban",
-                        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"},
-                        "from": {"id": 9006812840, "is_bot": True, "first_name": "FeurBot"}},
-        }))
-
-    # Une victime écrit : elle est mémorisée
-    victim_msg = await send(VICTIM, "salut tout le monde")
-    assert (await db.find_by_username("@VICTIM"))["user_id"] == VICTIM["id"]
-
-    # Un non-admin ne peut rien faire
-    await send(RANDOM, ".ban @victim")
-    assert not session.of(BanChatMember), "un non-admin a pu bannir"
-
-    # Ban temporaire par @pseudo
-    cmd = await send(ADMIN, ".ban @victim 1h pub en masse")
-    ban = session.of(BanChatMember)[0]
-    assert ban.user_id == VICTIM["id"] and abs(ban.until_date - (time.time() + 3600)) < 5
-    texts = replies()
-    assert any("Ban" in t and "pub en masse" in t and "1h" in t for t in texts), texts
-    assert any(t.startswith("#BAN #id111111") for t in texts), "pas de log envoyé à l'admin"
-    assert undo_button().startswith("undo:")
-    assert session.of(DeleteMessages)[0].message_ids == [cmd["message_id"]], "la commande .ban doit être supprimée"
-
-    # Déban (alias .deban)
-    await send(ADMIN, ".deban 111111")
-    assert session.of(UnbanChatMember) and session.status[VICTIM["id"]] == "left"
-
-    # Mute en réponse à un message : preuve transférée dans les logs, PUIS commande + message visé supprimés
-    cmd = await send(ADMIN, ".mute 30m flood", reply_to=victim_msg)
-    restrict = session.of(RestrictChatMember)[0]
-    assert restrict.user_id == VICTIM["id"] and not restrict.permissions.can_send_messages
-    assert session.of(ForwardMessage), "le message visé n'a pas été transféré dans les logs"
-    deleted = session.of(DeleteMessages)
-    assert deleted and deleted[0].message_ids == [cmd["message_id"], victim_msg["message_id"]], deleted
-    assert session.calls.index(session.of(ForwardMessage)[0]) < session.calls.index(deleted[0]), "preuve après suppression"
-    confirm = [c for c in session.of(SendMessage) if c.chat_id == CHAT][-1]
-    assert "30min" in confirm.text and "flood" in confirm.text and confirm.reply_parameters is None
-    assert undo_button().startswith("undo:")
-
-    # Mute en réponse au message de quelqu'un d'autre que la cible : on ne supprime que la commande
-    other_msg = await send(RANDOM, "message innocent")
-    cmd = await send(ADMIN, ".mute @victim 1h", reply_to=other_msg)
-    assert session.of(DeleteMessages)[0].message_ids == [cmd["message_id"]]
-
-    # Durée invalide
-    await send(ADMIN, ".mute @victim 10s")
-    assert not session.of(RestrictChatMember) and any("30s et 366j" in t for t in replies())
-
-    # Démute (alias .demute) : droits par défaut du groupe
-    await send(ADMIN, ".demute @victim")
-    assert session.of(RestrictChatMember)[0].permissions.can_send_messages
-
-    # Unmute alors qu'il n'est plus mute
-    await send(ADMIN, ".unmute @victim")
-    assert not session.of(RestrictChatMember) and any("Pas mute" in t for t in replies())
-
-    # Mute définitif (sans durée ni raison) : seule la commande est supprimée
-    cmd = await send(ADMIN, ".MUTE @victim")
-    assert session.of(RestrictChatMember)[0].until_date is None
-    assert session.of(DeleteMessages)[0].message_ids == [cmd["message_id"]]
-    assert any("définitif" in t and "✏️" not in t for t in replies())
-    await send(ADMIN, "!kick @victim relou")
-    assert session.of(BanChatMember) and session.of(UnbanChatMember)
-    assert not any(c.reply_markup for c in session.of(SendMessage)), "pas de bouton Annuler sur un kick"
-
-    # On ne touche pas aux admins
-    await send(ADMIN, ".ban 444444")
-    assert not session.of(BanChatMember) and any("admin du groupe" in t for t in replies())
-    await send(ADMIN, ".mute @flo 1h")
-    assert not session.of(RestrictChatMember)
-
-    # Sans cible
-    await send(ADMIN, ".ban")
-    assert any("Usage" in t for t in replies())
-
-    # Pseudo inconnu
-    await send(ADMIN, ".ban @inconnu")
-    assert not replies() and any(type(c).__name__ == "SetMessageReaction" and c.reaction[0].emoji == "🤷" for c in session.calls)
-
-    # Mention sans pseudo (text_mention)
-    await send(ADMIN, ".mute Sans Pseudo 1h spam", entities=[{"type": "text_mention", "offset": 6, "length": 11, "user": NOUSER}])
-    restrict = session.of(RestrictChatMember)[0]
-    assert restrict.user_id == NOUSER["id"] and abs(restrict.until_date - (time.time() + 3600)) < 5
-
-    # .info : fiche + historique
-    await send(VICTIM, "je suis sage")
-    await send(ADMIN, ".info @victim")
-    fiche = "\n".join(replies())
-    assert "Bans : <b>1</b>" in fiche and "Mutes : <b>3</b>" in fiche and "Kicks : <b>1</b>" in fiche, fiche
-    assert "Messages : <b>2</b>" in fiche and "pub en masse" in fiche, fiche
-    assert len(replies()) == 1 and fiche.count("\n", 0, fiche.index("<blockquote")) == 4, fiche  # 4 lignes visibles
-
-    # .info par ID d'un inconnu, puis sur soi-même
-    await send(ADMIN, ".info 222222")
-    assert "<code>222222</code>" in "\n".join(replies())
-    await send(ADMIN, ".info")
-    assert "<code>8925708293</code>" in "\n".join(replies())
-
-    # Ban définitif sans raison, en réponse : preuve transférée puis commande + message visé supprimés
-    pub = await send(VICTIM, "rejoignez mon canal")
-    cmd = await send(ADMIN, ".ban", reply_to=pub)
-    deleted = session.of(DeleteMessages)
-    assert deleted and deleted[0].message_ids == [cmd["message_id"], pub["message_id"]], deleted
-    assert session.calls.index(session.of(ForwardMessage)[0]) < session.calls.index(deleted[0]), "preuve après suppression"
-    assert any("définitif" in t and "✏️" not in t for t in replies())
-    data = undo_button()
-    await click(RANDOM, data)
-    assert session.of(AnswerCallbackQuery)[0].show_alert and not session.of(UnbanChatMember), "un non-admin a annulé"
-    await click(ADMIN, data)
-    assert session.of(UnbanChatMember) and session.status[VICTIM["id"]] == "left"
-    edit = session.of(EditMessageText)[0]
-    assert "Annulé" in edit.text and edit.reply_markup is None
-    assert "annulation du ban" in (await db.last_action(VICTIM["id"], "unban"))["reason"]
-    assert any(t.startswith("#UNBAN") for t in replies()), "pas de log de l'annulation"
-
-    # Bouton Annuler sur un mute
-    await send(ADMIN, ".mute @victim 1h")
-    await click(ADMIN, undo_button())
-    assert session.of(RestrictChatMember)[0].permissions.can_send_messages
-
-    # .logs
-    await send(ADMIN, ".logs")
-    assert "Dernières sanctions" in replies()[0] and "Victime" in replies()[0]
-
-    # .help (aussi en privé)
-    await send(ADMIN, ".help", chat=ADMIN["id"])
-    assert "FeurBot" in replies()[0]
-    await send(ADMIN, "/start", chat=ADMIN["id"])
-    assert "Logs activés" in replies()[0]
-
-    # Admin anonyme
-    await send({"id": 1087968824, "is_bot": True, "first_name": "Group", "username": "GroupAnonymousBot"},
-               ".ban @victim", sender_chat={"id": CHAT, "type": "supergroup", "title": "feurchat"})
-    assert any("Rester anonyme" in t for t in replies())
-
-    # Message de bienvenue : texte avec mise en forme et variables
-    await send(ADMIN, ".welcome Yo {mention} sur {chat} ({count} membres)",
-               entities=[{"type": "bold", "offset": 9, "length": 2}])
-    preview = replies()[0]
-    assert "<b>Yo</b>" in preview and "ꜰᴇᴜʀᴄʜᴀᴛ" in preview and "42 membres" in preview, preview
-    assert (await welcome.get_welcome(db))["texts"] == ["<b>Yo</b> {mention} sur {chat} ({count} membres)"]
-
-    # Photo avec légende .welcome
-    await send(ADMIN, None, photo=[{"file_id": "PHOTO_S", "file_unique_id": "s", "width": 90, "height": 90},
-                                   {"file_id": "PHOTO_L", "file_unique_id": "l", "width": 800, "height": 800}],
-               caption=".welcome Bienvenue {name} !")
-    photo = session.of(SendPhoto)[0]
-    assert photo.photo == "PHOTO_L" and photo.caption == "Bienvenue Flo !"
-
-    # Texte seul : garde la photo
-    await send(ADMIN, ".welcome Salut {username}")
-    assert session.of(SendPhoto)[0].caption == "Salut @flo"
-
-    # Arrivée d'un membre -> bienvenue avec photo dans le groupe + journal
-    newbie = {"id": 666666, "is_bot": False, "first_name": "Nouveau", "username": "newbie"}
-    session.calls.clear()
-    await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
-        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": newbie, "date": int(time.time()),
-        "old_chat_member": {"status": "left", "user": newbie},
-        "new_chat_member": {"status": "member", "user": newbie},
-        "invite_link": {"invite_link": "https://t.me/+abc", "creator": ADMIN, "creates_join_request": False,
-                        "is_primary": False, "is_revoked": False, "name": "Lien TikTok"},
-    }))
-    photo = session.of(SendPhoto)[0]
-    assert photo.chat_id == CHAT and photo.caption == "Salut @newbie"
-    join = await db.last_action(666666, "join")
-    assert join and "Lien TikTok" in join["reason"]
-
-    # Bienvenue réglée sur le site (faux site, sans réseau) : textes du site, photo gardée, commandes renvoyées au site
     async def fake_site():
         return {"enabled": True, "texts": ["Coucou <b>{name}</b> du site"],
                 "keyboard": [[{"text": "Le site", "url": "https://site.test", "style": "success"}]]}
-    site.SITE_URL, site.SITE_API_KEY, welcome._fetch_site = "https://site.test", "cle", fake_site
+
+    real, site.SITE_URL, site.SITE_API_KEY, welcome._fetch_site = welcome._fetch_site, "https://site.test", "cle", fake_site
     welcome._site.update(at=float("-inf"), data=None)
-    session.calls.clear()
-    await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
-        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": newbie, "date": int(time.time()),
-        "old_chat_member": {"status": "left", "user": newbie},
-        "new_chat_member": {"status": "member", "user": newbie},
-    }))
-    assert session.of(SendPhoto)[0].caption == "Coucou <b>Nouveau</b> du site", session.of(SendPhoto)[0].caption
-    button = session.of(SendPhoto)[0].reply_markup.inline_keyboard[0][0]
-    assert (button.text, button.url, button.style) == ("Le site", "https://site.test", "success"), button
-    await send(ADMIN, ".welcome off")
-    assert "site.test/admin/telegram/chat" in replies()[0] and (await welcome.get_welcome(db))["enabled"]
-    site.SITE_URL = site.SITE_API_KEY = ""
-
-    # Désactivation
-    await send(ADMIN, ".welcome off")
-    assert not (await welcome.get_welcome(db))["enabled"]
-
-    # Ban fait à la main par un autre admin -> journalisé + log
-    modo = {"id": GROUP_ADMIN["id"], "is_bot": False, "first_name": "Modo"}
-    session.calls.clear()
-    await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
-        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": modo, "date": int(time.time()),
-        "old_chat_member": {"status": "member", "user": newbie},
-        "new_chat_member": {"status": "kicked", "user": newbie, "until_date": 0},
-    }))
-    assert await db.last_action(666666, "ban")
-    assert any("fait à la main" in t for t in replies())
-
-    # Départ volontaire -> journal seulement
-    session.calls.clear()
-    await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
-        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": VICTIM, "date": int(time.time()),
-        "old_chat_member": {"status": "member", "user": VICTIM},
-        "new_chat_member": {"status": "left", "user": VICTIM},
-    }))
-    assert await db.last_action(VICTIM["id"], "leave") and not session.of(SendMessage)
-
-    # Le bot devient admin -> prévient l'admin
-    session.calls.clear()
-    botuser = {"id": 9006812840, "is_bot": True, "first_name": "FeurBot", "username": "feurzizibot"}
-    await dp.feed_update(bot, Update(update_id=next(counter), my_chat_member={
-        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": ADMIN, "date": int(time.time()),
-        "old_chat_member": {"status": "member", "user": botuser},
-        "new_chat_member": {**session.member(GROUP_ADMIN["id"]), "user": botuser},
-    }))
-    assert any("Je suis admin" in t for t in replies())
-
-    # Changement de pseudo : l'ancien reste retrouvable et apparaît dans .info
-    renamed = {**VICTIM, "username": "victim2", "first_name": "Nouveau nom"}
-    session.users[VICTIM["id"]] = renamed
-    await send(renamed, "j'ai changé")
-    assert (await db.find_by_username("victim"))["user_id"] == VICTIM["id"]
-    await send(ADMIN, ".info @victim2")
-    fiche = "\n".join(replies())
-    assert "Historique des pseudos" in fiche and "@victim2 — actuel" in fiche and "@victim — du" in fiche, fiche
-    assert "Historique des noms" in fiche and "Nouveau nom — actuel" in fiche and "Victime — du" in fiche, fiche
-
-    # ================= Fonctions FeurBot =================
-    def texts():
-        return [getattr(c, "text", None) or getattr(c, "caption", None) or "" for c in session.calls
-                if type(c).__name__.startswith("Send") or isinstance(c, EditMessageText)]
-
-    # --- quoi -> feur ---
-    assert feur_reply("c'est quoi ???") is not None and feur_reply("QUOIII 🤡") is not None
-    assert feur_reply("bonjour") is None and feur_reply("") is None
-    utils._cooldowns.clear()
-    await send(RANDOM, "tu fais quoi ?")
-    assert any(t in QUOI_ANSWERS for t in replies()), replies()
-    assert any(type(c).__name__ == "SetMessageReaction" and c.reaction[0].emoji == "🤡" for c in session.calls)
-    await send(RANDOM, "et toi tu dis quoi")
-    assert not replies(), "le cooldown feur ne marche pas"
-    await send(ADMIN, ".feur off")
-    utils._cooldowns.clear()
-    await send(RANDOM, "quoi")
-    assert not replies(), "feur désactivé mais répond quand même"
-    await send(ADMIN, ".feur on")
-
-    # --- Un non-admin qui joue au chef ---
-    utils._cooldowns.clear()
-    await send(RANDOM, ".warn @victim")
-    assert replies() and replies()[0] in QUIPS["not_admin"]
-    await send(RANDOM, ".lock liens")
-    assert not replies(), "pas de spam de répliques (cooldown)"
-
-    # --- Warns ---
-    session.status[VICTIM["id"]] = "member"
-    await send(ADMIN, ".warn @victim2 spam")
-    assert "Warn 1/3" in replies()[0]
-    first_warn = undo_button()
-    assert first_warn.startswith("unwarn:")
-    await send(ADMIN, ".warn @victim2 flood")
-    assert "Warn 2/3" in replies()[0]
-    await click(ADMIN, first_warn)
-    assert "Retiré par" in session.of(EditMessageText)[0].text
-    await send(RANDOM, ".warns @victim2")
-    assert "1/3" in replies()[0] and "flood" in replies()[0]
-    await send(ADMIN, ".warnlimit 2")
-    await send(ADMIN, ".warnaction ban")
-    await send(ADMIN, ".warn @victim2 encore")
-    assert session.of(BanChatMember) and "🔴" in replies()[0], replies()
-    assert not await db.user_warns(VICTIM["id"]), "compteur pas remis à zéro"
-    session.status[VICTIM["id"]] = "member"
-    await send(ADMIN, ".warn @victim2 test")
-    await send(ADMIN, ".unwarn @victim2")
-    assert replies()[0].startswith("🗑") and not await db.user_warns(VICTIM["id"])
-    await send(ADMIN, ".warnlimit 3")
-    await send(ADMIN, ".warnaction mute")
-
-    # --- Notes ---
-    await send(ADMIN, ".save bienvenue Salut {name} !")
-    assert "#bienvenue" in replies()[0]
-    await send(RANDOM, "#bienvenue")
-    assert "Salut Random !" in replies()
-    photo_msg = await send(ADMIN, None, photo=[{"file_id": "NOTE_PIC", "file_unique_id": "n", "width": 9, "height": 9}],
-                           caption="regardez ça")
-    await send(ADMIN, ".save image", reply_to=photo_msg)
-    await send(RANDOM, ".get image")
-    assert session.of(SendPhoto)[0].photo == "NOTE_PIC" and session.of(SendPhoto)[0].caption == "regardez ça"
-    await send(RANDOM, ".notes")
-    assert "#bienvenue" in replies()[0] and "#image" in replies()[0]
-    await send(ADMIN, ".clear bienvenue")
-    await send(RANDOM, "#bienvenue")
-    assert not replies()
-
-    # --- Filtres ---
-    await send(ADMIN, '.filter "bonne nuit" Dors bien {mention} 😴',
-               entities=[{"type": "bold", "offset": 21, "length": 9}])
-    assert "bonne nuit" in replies()[0]
-    await send(RANDOM, "allez Bonne Nuit les gens")
-    assert any(t.startswith("<b>Dors bien</b>") and "Random" in t for t in replies()), replies()
-    await send(RANDOM, "bonne nuitée")
-    assert not replies(), "le filtre ne doit matcher que le mot entier"
-    await send(ADMIN, '.stop "bonne nuit"')
-    await send(RANDOM, "bonne nuit")
-    assert not any("Dors bien" in t for t in replies())
-
-    # --- Règles ---
-    await send(RANDOM, ".rules")
-    assert "Pas de règles" in replies()[0]
-    await send(ADMIN, ".setrules 1. Pas de pub\n2. On ne dit pas quoi")
-    await send(RANDOM, ".regles")
-    assert "Pas de pub" in replies()[0]
-
-    # --- Verrous ---
-    await send(ADMIN, ".lock liens")
-    utils._cooldowns.clear()
-    await send(RANDOM, "rejoins https://spam.example/promo")
-    assert session.of(DeleteMessage), "le lien n'a pas été supprimé"
-    assert any("PUB = MUTE" in t for t in replies())
-    await send(RANDOM, "mon canal : t.me/moncanal")
-    assert session.of(DeleteMessage), "lien t.me sans http pas détecté"
-    await send(GROUP_ADMIN, "lien officiel https://feurchat.fr")
-    assert not session.of(DeleteMessage), "un admin s'est fait supprimer son lien"
-    await send(ADMIN, ".lock transferts")
-    await send(RANDOM, "regardez", forward_origin={"type": "hidden_user", "date": int(time.time()), "sender_user_name": "x"})
-    assert session.of(DeleteMessage)
-    await send(ADMIN, ".lock medias")
-    perms = session.of(SetChatPermissions)[0].permissions
-    assert perms.can_send_photos is False and perms.can_send_videos is False and perms.can_send_messages is True
-    assert perms.can_send_polls is True, "un verrou a écrasé d'autres droits"
-    await send(ADMIN, ".locks")
-    actifs = next(line for line in replies()[0].split("\n") if "Actifs" in line)
-    assert "<code>medias</code>" in actifs and "<code>liens</code>" in actifs, replies()
-    await send(ADMIN, ".unlock medias")
-    assert session.of(SetChatPermissions)[0].permissions.can_send_photos is True
-    await send(ADMIN, ".unlock liens")
-    await send(ADMIN, ".unlock transferts")
-    await send(RANDOM, "https://ok.example")
-    assert not session.of(DeleteMessage)
-
-    # --- AFK ---
-    utils._cooldowns.clear()
-    await send(NOUSER, ".afk dodo")
-    assert "AFK" in replies()[0] and "dodo" in replies()[0]
-    nouser_msg = await send(NOUSER, ".afk dodo")  # la commande elle-même ne compte pas comme un retour
-    assert await db.get_afk(NOUSER["id"])
-    await send(RANDOM, "t'es là ?", reply_to=nouser_msg)
-    assert any("est AFK depuis" in t and "dodo" in t for t in replies()), replies()
-    await send(NOUSER, "me revoilà")
-    assert any(t.startswith("✨ Re") for t in replies()) and not await db.get_afk(NOUSER["id"])
-    await send(RANDOM, "brb je mange")
-    assert (await db.get_afk(RANDOM["id"]))["reason"] == "je mange"
-    await send(RANDOM, "fini")
-    assert not await db.get_afk(RANDOM["id"])
-
-    # --- Outils ---
-    spam = await send(RANDOM, "spam 1")
-    await send(RANDOM, "spam 2")
-    cmd = await send(ADMIN, ".purge", reply_to=spam)
-    assert session.of(DeleteMessages)[0].message_ids == list(range(spam["message_id"], cmd["message_id"] + 1))
-    await send(ADMIN, ".pin silence", reply_to=spam)
-    assert session.of(PinChatMessage)[0].disable_notification is True
-    await send(ADMIN, ".unpin")
-    assert session.of(UnpinChatMessage)
-    await send(RANDOM, ".id", reply_to=spam)
-    assert f"<code>{RANDOM['id']}</code>" in replies()[0] and f"<code>{CHAT}</code>" in replies()[0]
-    await send(RANDOM, ".ping")
-    assert session.of(EditMessageText)[0].text.endswith(" ms")
-    utils._cooldowns.clear()
-    await send(NOUSER, ".report", reply_to=spam)
-    assert any(t.startswith("#REPORT") for t in replies()) and session.of(ForwardMessage)
-    await send(VICTIM, "@admin regardez ça", reply_to=spam)
-    assert any(t.startswith("#REPORT") for t in replies()), "@admin n'a pas déclenché de signalement"
-
-    # --- Fun ---
-    utils._cooldowns.clear()
-    await send(RANDOM, ".blague")
-    assert replies()[0].removeprefix("🤡 ") in JOKES
-    await send(NOUSER, ".de")
-    assert session.of(SendDice)[0].emoji == "🎲"
-    await send(VICTIM, ".boule je vais être admin ?")
-    assert replies()[0].removeprefix("🎮 ") in EIGHTBALL
-    await send(VICTIM, ".blague")
-    assert not replies(), "anti-spam des commandes fun"
-
-    # --- Aide ---
-    await send(ADMIN, ".help")
-    menu = session.of(SendMessage)[0]
-    assert "FeurBot" in menu.text and menu.reply_markup.inline_keyboard
-    await click(RANDOM, "help:jeux")
-    assert "/flocko" in session.of(EditMessageText)[0].text
-    await click(RANDOM, "help:warns")
-    assert session.of(AnswerCallbackQuery)[0].show_alert and not session.of(EditMessageText), "rubrique staff visible"
-    await send(RANDOM, "/aide")
-    member_menu = session.of(SendMessage)[0]
-    assert "membre" in member_menu.text and len(sum(member_menu.reply_markup.inline_keyboard, [])) == 6
-    await send(RANDOM, "/help duel")
-    assert "/duel" in replies()[0] and "Aide pour /duel" in replies()[0]
-    await send(RANDOM, "/help ban")
-    assert "inconnue" in replies()[0], "un membre ne doit pas voir l'aide des commandes staff"
-
-    # --- Annonce des changements de pseudo ---
-    await send(ADMIN, ".sangmata on")
-    newer = {**RANDOM, "username": "random_le_vrai"}
-    session.users[RANDOM["id"]] = newer
-    await send(newer, "salut")
-    assert any("Changement d'identité" in t and "@random_le_vrai" in t for t in replies()), replies()
-    await send(ADMIN, ".sangmata off")
-
-    # --- Modos ---
-    MOD = NOUSER
-    utils._cooldowns.clear()
-    await send(RANDOM, ".mod 555555")
-    assert replies() and replies()[0] in QUIPS["not_admin"] and not await db.is_mod(MOD["id"])
-    await send(ADMIN, ".mod 555555")
-    assert "est modo" in replies()[0] and any(t.startswith("#MOD") for t in replies())
-    assert await db.is_mod(MOD["id"])
-    await send(ADMIN, ".mod 555555")
-    assert "déjà modo" in replies()[0]
-    await send(ADMIN, ".mod @flo")
-    assert "déjà admin" in replies()[0]
-
-    # Le modo peut sanctionner, avec bouton Annuler
-    session.status[VICTIM["id"]] = "member"
-    await send(MOD, ".mute @victim2 1h spam")
-    assert session.of(RestrictChatMember) and session.of(RestrictChatMember)[0].user_id == VICTIM["id"]
-    mute_button = undo_button()
-    await click(RANDOM, mute_button)
-    assert session.of(AnswerCallbackQuery)[0].show_alert and not session.of(RestrictChatMember)
-    await click(MOD, mute_button)
-    assert session.of(RestrictChatMember)[0].permissions.can_send_messages, "le modo n'a pas pu annuler"
-    await send(MOD, ".warn @victim2 test modo")
-    assert "Warn 1/3" in replies()[0]
-    await send(MOD, ".resetwarns @victim2")
-    await send(MOD, ".info @victim2")
-    assert "@victim2" in replies()[0] and "<blockquote expandable>" in replies()[0]
-
-    # ... mais pas un admin, ni un autre modo, ni la config
-    await send(MOD, ".mute 8925708293 1h")
-    assert not session.of(RestrictChatMember) and "admin du bot" in replies()[0]
-    await send(ADMIN, f".mod {RANDOM['id']}")
-    await send(MOD, f".mute {RANDOM['id']} 1h")
-    assert not session.of(RestrictChatMember) and "C'est un modo" in replies()[0]
-    await send(ADMIN, f".mute {RANDOM['id']} 1h")
-    assert session.of(RestrictChatMember), "un admin doit pouvoir sanctionner un modo"
-    await send(ADMIN, f".unmod {RANDOM['id']}")
-    assert "n'est plus modo" in replies()[0]
-    utils._cooldowns.clear()
-    await send(MOD, ".lock liens")
-    assert "Réservé aux admins" in replies()[0] and not await db.get_setting("locks", [])
-
-    # Les verrous ne touchent pas les modos
-    await send(ADMIN, ".lock liens")
-    await send(MOD, "le site officiel : https://feurchat.example")
-    assert not session.of(DeleteMessage), "le lien d'un modo a été supprimé"
-    await send(ADMIN, ".unlock liens")
-
-    # Aide, équipe et fiche
-    await send(MOD, ".help")
-    menu = session.of(SendMessage)[0]
-    assert "modo" in menu.text and len(sum(menu.reply_markup.inline_keyboard, [])) == 9
-    await send(VICTIM, ".mods")
-    assert "Sans Pseudo" in replies()[0] and "Admins" in replies()[0]
-    await send(ADMIN, ".info 555555")
-    assert "🛡 Modo" in replies()[0] and "Nommé modo" in replies()[0]
-
-    # Retrait
-    await send(ADMIN, ".unmod 555555")
-    assert "n'est plus modo" in replies()[0] and any(t.startswith("#UNMOD") for t in replies())
-    utils._cooldowns.clear()
-    await send(MOD, ".mute @victim2 1h")
-    assert not session.of(RestrictChatMember) and replies()[0] in QUIPS["not_admin"]
-    await send(ADMIN, ".unmod 555555")
-    assert "n'est pas modo" in replies()[0]
-
-    # ================= Fonctions fun (v3) =================
-    utils._cooldowns.clear()
-
-    # --- Les petits malins du feur ---
-    assert analyze("quoi (pas de feur)").answer == "Bien essayé. Feur. 🤫"
-    assert analyze("ok feur").answer.startswith("Tu fais mon travail")
-    assert analyze("mdr t'es nul").reaction == "🤣"
-    assert analyze("hein").answer in ("deux", "apagnan", None)
-    assert "quoicoubeh" in QUOI_ANSWERS
-
-    # --- Feurboard et titres ---
-    for _ in range(9):
-        await db.add_feur(VICTIM["id"])
-    await send(VICTIM, "c'est quoi")
-    assert any("Victime certifiée" in t for t in replies()), replies()
-    await send(NOUSER, "/feurboard")
-    assert "Feurboard" in replies()[0] and "— 10 ·" in replies()[0]
-
-    # --- Toutes les commandes marchent avec / (et @nom_du_bot) ---
-    utils._cooldowns.clear()
-    await send(NOUSER, "/blague@feurzizibot")
-    assert replies()[0].removeprefix("🤡 ") in JOKES
-
-    # --- Mot interdit du jour ---
-    await db.set_setting("motinterdit_on", True)
-    await db.set_setting("motinterdit", {"date": db.today(), "word": "pizza", "found_by": None})
-    await send(ADMIN, ".motinterdit", chat=ADMIN["id"])
-    assert "pizza" in replies()[0], "l'admin doit voir le mot en privé"
-    await send(NOUSER, ".motinterdit")
-    assert "pizza" not in replies()[0], "le mot ne doit pas fuiter dans le groupe"
-    session.status[NOUSER["id"]] = "member"
-    await send(NOUSER, "on se fait une Pizza ce soir ?")
-    assert any("BOOM" in t for t in replies()) and session.of(RestrictChatMember)
-    assert (await db.last_action(NOUSER["id"], "jail"))["reason"] == "mot interdit"
-    await send(VICTIM, "moi aussi je veux de la pizza")
-    assert not any("BOOM" in t for t in replies()), "le mot ne doit exploser qu'une fois par jour"
-    await send(VICTIM, ".motinterdit")
-    assert "Trouvé par" in replies()[0]
-    await send(RANDOM, ".motinterdit off")
-    assert await db.get_setting("motinterdit_on"), "un membre a désactivé le mot interdit"
-    await db.set_setting("motinterdit_on", False)
-
-    # --- Roulette ---
-    games.random.randint, real_randint = (lambda a, b: 1), games.random.randint
     try:
-        session.status[VICTIM["id"]] = "member"
-        await send(VICTIM, "/roulette")
-        assert any("PAN" in t for t in replies()) and session.of(RestrictChatMember)
-        await send(ADMIN, "/roulette")
-        assert any("gilet pare-balles" in t for t in replies()) and not session.of(RestrictChatMember)
+        await w.join(await w.person("Internaute", messages=None))
+        assert w.public() == ["Coucou <b>Internaute</b> du site"] and w.buttons() == {"Le site": "success"}
+        await w.say(BOSS, "/welcome off")
+        assert "site.test/admin/telegram/chat" in w.public()[0] and (await welcome.get_welcome(w.db))["enabled"]
     finally:
-        games.random.randint = real_randint
-    games.random.randint, real_randint = (lambda a, b: 4), games.random.randint
+        site.SITE_URL = site.SITE_API_KEY = ""
+        welcome._fetch_site = real
+    await w.say(BOSS, "/welcome off")
+    await w.join(await w.person("Discret", messages=None))
+    assert not w.public()
+
+
+async def test_statut_du_bot(w):
+    w.session.calls.clear()
+    bot_user = {"id": BOT_ID, "is_bot": True, "first_name": "FeurBot"}
+    chief = await w.person("Chef", status="administrator")
+    await w.feed(my_chat_member={
+        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": BOSS, "date": int(time.time()),
+        "old_chat_member": {"status": "member", "user": bot_user},
+        "new_chat_member": {**w.session.member(chief["id"]).model_dump(), "user": bot_user},
+    })
+    assert "Je suis admin" in w.whispers(BOSS)[0]
+
+
+async def test_sauvegarde(w):
+    member = await w.person()
+    await w.say(member, "/backup")
+    assert not w.of("SendDocument"), "un membre a eu la base"
+    await w.db.save_flocko(member["id"], 42)
+    await w.say(BOSS, "/backup")
+    upload = w.of("SendDocument")[0]
+    assert upload.chat_id == BOSS["id"] and upload.document.data.startswith(b"SQLite format 3\x00") and not w.public()
+    saved, before = upload.document.data, await w.db.stats()
+    await w.db.save_flocko((await w.person())["id"], 1)
+
+    async def fake_download(file, destination=None, **kwargs):
+        Path(destination).write_bytes(content)
+
+    real = w.bot.download
+    object.__setattr__(w.bot, "download", fake_download)
     try:
-        utils._cooldowns.clear()
-        await send(VICTIM, "/roulette")
-        assert "clic" in replies()[0] and not session.of(RestrictChatMember)
+        document = w.message({"id": BOT_ID, "is_bot": True, "first_name": "FeurBot"}, chat=BOSS["id"],
+                             document={"file_id": "D", "file_unique_id": "d", "file_name": "feurbot.db"})
+        for content, expected in ((b"pas une base", "pas une sauvegarde valide"), (saved, "Base restaurée")):
+            await w.dm(BOSS, "/restore", reply_to=document)
+            assert expected in w.whispers(BOSS)[0]
+        assert (await w.db.stats())["flocko"] == before["flocko"], "la base d'avant doit être revenue"
+        assert Path(w.cfg.db_path).with_name("avant-restauration.db").exists()
     finally:
-        games.random.randint = real_randint
-    await send(NOUSER, ".jeux off")
-    assert await db.get_setting("jeux", True), "un membre a coupé les jeux"
-    await send(ADMIN, ".jeux off")
-    utils._cooldowns.clear()
-    await send(VICTIM, "/roulette")
-    assert "désactivés" in replies()[0]
-    await send(ADMIN, ".jeux on")
+        object.__setattr__(w.bot, "download", real)
 
-    # --- Duel ---
-    utils._cooldowns.clear()
-    await send(RANDOM, f"/duel {VICTIM['id']}")
-    duel_data = session.of(SendMessage)[0].reply_markup.inline_keyboard[0][0].callback_data
-    await click(NOUSER, duel_data)
-    assert session.of(AnswerCallbackQuery)[0].show_alert and not session.of(EditMessageText)
-    games.random.choice, real_choice = (lambda options: options[0]), games.random.choice
-    try:
-        session.status[RANDOM["id"]] = "member"
-        await click(VICTIM, duel_data)
-        assert session.of(RestrictChatMember)[0].user_id == RANDOM["id"], "le perdant (challenger) doit être mute"
-        assert "PAN" in session.of(EditMessageText)[0].text
-    finally:
-        games.random.choice = real_choice
-    await click(VICTIM, duel_data.replace("duel:ok:", "duel:no:"))
-    assert "refuse" in session.of(EditMessageText)[0].text
-    old = duel_data.rsplit(":", 1)[0] + ":1000"
-    await click(VICTIM, old)
-    assert "expiré" in session.of(EditMessageText)[0].text
 
-    # --- Tirages du jour ---
-    utils._cooldowns.clear()
-    await send(VICTIM, "/couple")
-    first_couple = replies()[0]
-    assert "🔥" in first_couple
-    utils._cooldowns.clear()
-    await send(NOUSER, "/couple")
-    assert replies()[0] == first_couple, "le couple doit rester le même toute la journée"
-    utils._cooldowns.clear()
-    await send(VICTIM, "/elu")
-    assert "Boloss du jour" in replies()[0]
-    utils._cooldowns.clear()
-    await send(VICTIM, f"/love {RANDOM['id']}")
-    love = replies()[0]
-    utils._cooldowns.clear()
-    await send(VICTIM, f"/love {RANDOM['id']}")
-    assert "%" in love and replies()[0] == love, "le score d'amour doit être fixe pour la journée"
-    utils._cooldowns.clear()
-    await send(VICTIM, "/qi")
-    assert replies()[0].startswith("💡")
-
-    # --- Hack, clash, moqueur ---
-    await send(VICTIM, f"/hack {RANDOM['id']}")
-    edits = session.of(EditMessageText)
-    assert len(edits) == len(HACK_STEPS) and "piraté" in edits[-1].text
-    utils._cooldowns.clear()
-    await send(VICTIM, f"/clash {RANDOM['id']}")
-    assert "espèce de" in replies()[0]
-    target_msg = await send(RANDOM, "tu fais quoi")
-    utils._cooldowns.clear()
-    await send(VICTIM, "/moqueur", reply_to=target_msg)
-    assert any("tU fAiS qUoI" in t for t in replies()), replies()
-
-    # --- Livre d'or ---
-    perle = await send(RANDOM, "les pâtes à l'eau froide c'est meilleur")
-    utils._cooldowns.clear()
-    await send(VICTIM, "/citer", reply_to=perle)
-    assert "Citation <b>#1</b>" in replies()[0]
-    utils._cooldowns.clear()
-    await send(VICTIM, "/citer", reply_to=perle)
-    assert "Déjà" in replies()[0]
-    await send(NOUSER, "/citation")
-    assert "pâtes à l&#x27;eau froide" in replies()[0] and "(#1)" in replies()[0]
-    await send(NOUSER, f"/citation {RANDOM['id']}")
-    assert "pâtes" in replies()[0]
-    await send(NOUSER, "/delcitation 1")
-    assert not await db.get_quote(1) is None, "un membre a supprimé une citation"
-    await send(ADMIN, "/delcitation 1")
-    assert await db.get_quote(1) is None
-
-    # --- Top des bavards ---
-    await send(VICTIM, "/top")
-    assert "Top de la semaine" in replies()[0] and "Pipelette en chef" in replies()[0]
-
-    # --- Anniversaires ---
-    await send(VICTIM, "/anniv 31/02")
-    assert "Usage" in replies()[0]
-    today = datetime.now(cfg.tz)
-    await send(VICTIM, f"/anniv {today.day}/{today.month}")
-    assert "Noté" in replies()[0]
-    await send(NOUSER, "/anniversaires")
-    assert "aujourd'hui" in replies()[0]
-    session.calls.clear()
-    await memory.wish_birthdays(bot, db, cfg)
-    assert any("Joyeux anniversaire" in t for t in replies())
-    session.calls.clear()
-    await memory.wish_birthdays(bot, db, cfg)
-    assert not replies(), "anniversaire souhaité deux fois le même jour"
-
-    # --- Flocko ---
-    await send(VICTIM, "/flocko")
-    assert replies()[0].startswith("💡") and replies()[0].endswith("%</b>")
-    first = await db.get_flocko(VICTIM["id"])
-    await send(VICTIM, ".flocko")
-    assert "⏳" in replies()[0]
-    await db.conn.execute("UPDATE flocko SET last_at = last_at - 13 * 3600, best = 0 WHERE user_id = ?", (VICTIM["id"],))
-    await db.conn.commit()
-    await send(VICTIM, "/flocko")
-    after = await db.get_flocko(VICTIM["id"])
-    assert after["rolls"] == 2 and after["best"] >= after["last"] and after["last_at"] >= first["last_at"]
-    # Le record ne baisse jamais
-    await db.save_flocko(VICTIM["id"], 100)
-    await db.save_flocko(VICTIM["id"], 3)
-    assert (await db.get_flocko(VICTIM["id"]))["best"] == 100
-    for user_id in range(700000, 700014):
-        session.users[user_id] = {"id": user_id, "is_bot": False, "first_name": f"Joueur {user_id % 100}"}
-        await db.track_user(User(**session.users[user_id]), active=False)
-        await db.save_flocko(user_id, user_id % 97)
-    utils._cooldowns.clear()
-    await send(NOUSER, "/topflocko")
-    photo = session.of(SendPhoto)[0]
-    assert photo.photo.data.startswith(b"\xff\xd8") and not photo.caption
-    buttons = photo.reply_markup.inline_keyboard[0]
-    assert buttons[0].text == "⬅️ Suivant" and buttons[0].callback_data == "flocko:2"
-    await click(NOUSER, "flocko:2")
-    media = [c for c in session.calls if type(c).__name__ == "EditMessageMedia"]
-    assert media and media[0].media.media.data.startswith(b"\xff\xd8")
-    assert media[0].reply_markup.inline_keyboard[0][-1].text == "Précédent ➡️"
-    # Classement inchangé : la même image est renvoyée telle quelle, sans redessiner
-    utils._cooldowns.clear()
-    await send(NOUSER, "/topflocko")
-    assert session.of(SendPhoto)[0].photo == "BOARD_FILE", "l'image déjà envoyée doit être réutilisée"
-    await db.save_flocko(700001, 99)
-    utils._cooldowns.clear()
-    await send(NOUSER, "/topflocko")
-    assert not isinstance(session.of(SendPhoto)[0].photo, str), "un score a changé : il faut redessiner"
-
-    # --- Menu « / » de Telegram ---
-    session.calls.clear()
-    await commands.sync_commands(bot, cfg, db)
-    menus = [c for c in session.calls if type(c).__name__ == "SetMyCommands"]
-    public = next(c for c in menus if type(c.scope).__name__ == "BotCommandScopeDefault")
-    full = next(c for c in menus if type(c.scope).__name__ == "BotCommandScopeChatMember")
-    assert len(full.commands) > len(public.commands) and not any(c.command == "ban" for c in public.commands)
-    assert all(len(c.commands) <= 100 for c in menus)
-    await send(ADMIN, f".mod {RANDOM['id']}")
-    assert any(type(c).__name__ == "SetMyCommands" for c in session.calls)
-    await send(ADMIN, f".unmod {RANDOM['id']}")
-    assert any(type(c).__name__ == "DeleteMyCommands" for c in session.calls)
-
-    # --- Bienvenue : variantes au hasard ---
-    await send(ADMIN, ".welcome reset")
-    conf = await welcome.get_welcome(db)
-    assert conf["texts"] == welcome.DEFAULT_TEXTS
-    await send(ADMIN, ".welcome add Coucou {name}, installe-toi !")
-    assert len((await welcome.get_welcome(db))["texts"]) == len(welcome.DEFAULT_TEXTS) + 1
-    await send(ADMIN, ".welcome list")
-    assert "Coucou" in replies()[0]
-    await send(ADMIN, ".welcome del 1")
-    assert len((await welcome.get_welcome(db))["texts"]) == len(welcome.DEFAULT_TEXTS)
-    picks = [welcome.pick_text(conf["texts"]) for _ in range(30)]
-    assert all(a != b for a, b in zip(picks, picks[1:])), "deux fois le même message d'affilée"
-    await send(ADMIN, ".welcome on")
-    session.calls.clear()
-    newcomer = {"id": 777777, "is_bot": False, "first_name": "Petit", "last_name": "Nouveau"}
-    await dp.feed_update(bot, Update(update_id=next(counter), chat_member={
-        "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"}, "from": newcomer, "date": int(time.time()),
-        "old_chat_member": {"status": "left", "user": newcomer},
-        "new_chat_member": {"status": "member", "user": newcomer},
-    }))
-    greeting = session.of(SendMessage)[0].text
-    assert "Petit Nouveau" in greeting and "{" not in greeting, greeting
-    # Ancien format (un seul texte personnalisé) : gardé parmi les variantes
-    await db.set_setting("welcome", {"enabled": True, "text": "Yo {name}", "media_type": None, "media_id": None})
-    assert "Yo {name}" in (await welcome.get_welcome(db))["texts"]
-
-    # --- Musique en inline (@feurzizibot titre) ---
-    fake_tracks = [
-        deezer.Track(1, "Balance ton quoi", "Angèle", "Brol", 189, "https://cdn.example/p.mp3",
-                     "https://www.deezer.com/track/1", "https://cdn.example/c250.jpg", "https://cdn.example/c500.jpg"),
-        deezer.Track(2, "Titre <rare>", "Artiste & Co", "", 200, "", "https://www.deezer.com/track/2",
-                     "https://cdn.example/d250.jpg", "https://cdn.example/d500.jpg"),
+async def test_musique(w):
+    member = await w.person()
+    tracks = [
+        deezer.Track(1, "Balance ton quoi", "Angèle", "Brol", 189, "https://cdn.example/p.mp3", "https://www.deezer.com/track/1",
+                     "https://cdn.example/c250.jpg", "https://cdn.example/c500.jpg"),
+        deezer.Track(2, "Titre <rare>", "Artiste & Co", "", 200, "", "https://www.deezer.com/track/2", "https://cdn.example/d250.jpg",
+                     "https://cdn.example/d500.jpg"),
+        deezer.Track(3, "Cassé", "X", "", 30, "https://cdn.example/broken.mp3", "https://www.deezer.com/track/3", "", ""),
     ]
-    searches, downloads = [], []
 
-    async def fake_search(query, offset, limit):
-        searches.append((query, offset))
+    async def search(query, offset, limit):
         if query == "panne":
             raise deezer.DeezerError("timeout")
-        return (fake_tracks, True) if query != "zzzz" else ([], False)
+        return ([], False) if query == "zzzz" else (tracks[:2], True)
 
-    async def fake_top(offset, limit):
-        return fake_tracks[:1], False
+    async def top(offset, limit):
+        return tracks[:1], False
 
-    async def fake_track(track_id):
-        return next(track for track in fake_tracks if track.id == track_id)
+    async def track(track_id):
+        return next(t for t in tracks if t.id == track_id)
 
-    async def fake_download(url, max_bytes=5_000_000):
-        downloads.append(url)
+    async def download(url, max_bytes=5_000_000):
         if "broken" in url:
             raise deezer.DeezerError("404")
         return b"\xff\xd8\xffcover" if url.endswith(".jpg") else b"ID3audio"
 
-    async def inline(query, offset=""):
-        session.calls.clear()
-        await dp.feed_update(bot, Update(update_id=next(counter), inline_query={
-            "id": f"iq{next(counter)}", "from": RANDOM, "query": query, "offset": offset}))
-        return next(c for c in session.calls if type(c).__name__ == "AnswerInlineQuery")
+    async def inline(query):
+        w.session.calls.clear()
+        await w.feed(inline_query={"id": f"iq{next(w._ids)}", "from": member, "query": query, "offset": ""})
+        return w.of("AnswerInlineQuery")[0]
 
-    async def chosen(result_id, inline_message_id="IM1"):
-        session.calls.clear()
-        await dp.feed_update(bot, Update(update_id=next(counter), chosen_inline_result={
-            "result_id": result_id, "from": RANDOM, "query": "angele", "inline_message_id": inline_message_id}))
-
-    def edits():
-        return [c for c in session.calls if type(c).__name__ == "EditMessageMedia"]
+    async def chosen(result_id, inline_id):
+        w.session.calls.clear()
+        await w.feed(chosen_inline_result={"result_id": result_id, "from": member, "query": "x", "inline_message_id": inline_id})
 
     real = deezer.search, deezer.top_france, deezer.track, deezer.download
-    deezer.search, deezer.top_france, deezer.track, deezer.download = fake_search, fake_top, fake_track, fake_download
+    deezer.search, deezer.top_france, deezer.track, deezer.download = search, top, track, download
     try:
-        # La liste : une pochette par musique, et rien d'autre que le titre et l'artiste
-        answer = await inline("angele")
-        card, no_preview = answer.results
-        assert card.type == "article" and card.thumbnail_url == "https://cdn.example/c250.jpg"
-        assert card.title == "Balance ton quoi" and card.description == "Angèle"
-        content = card.input_message_content
-        assert content.message_text == "🎵 <b>Balance ton quoi</b> — Angèle"
-        assert content.link_preview_options.url == "https://cdn.example/c500.jpg" and content.link_preview_options.show_above_text
-        assert card.reply_markup.inline_keyboard[0][0].callback_data == "play:1"
-        assert len(sum(card.reply_markup.inline_keyboard, [])) == 1, "plus de boutons Deezer / Spotify / YouTube"
-        assert no_preview.reply_markup is None
-        check_html(content.message_text)
+        card, no_preview = (await inline("angele")).results
+        assert card.title == "Balance ton quoi" and card.description == "Angèle" and card.thumbnail_url.endswith("c250.jpg")
+        assert card.input_message_content.message_text == "🎵 <b>Balance ton quoi</b> — Angèle"
+        assert len(sum(card.reply_markup.inline_keyboard, [])) == 1 and no_preview.reply_markup is None
         check_html(no_preview.input_message_content.message_text)
-        assert answer.next_offset == "20" and answer.button is None
-        await inline("angele", offset="20")
-        assert searches[-1] == ("angele", 20), "la page suivante n'est pas demandée à Deezer"
-        answer = await inline("")
-        assert "Top France" in answer.button.text and answer.next_offset == "" and len(answer.results) == 1
-        answer = await inline("zzzz")
-        assert not answer.results and "Rien pour" in answer.button.text
-        answer = await inline("panne")
-        assert not answer.results and "sieste" in answer.button.text and answer.cache_time == 5
-
-        # Choisie : la carte devient l'extrait, avec la pochette collée au fichier audio
-        await chosen("dz1")
-        upload = session.of(SendAudio)[0]
-        assert upload.chat_id == ADMIN["id"] and upload.disable_notification and upload.thumbnail is not None
-        assert session.of(DeleteMessage), "l'envoi de préparation doit être effacé"
-        edit = edits()[0]
-        assert edit.inline_message_id == "IM1" and edit.media.media == "AUDIO_FILE_ID" and edit.reply_markup is None
-        assert edit.media.caption == "🎵 <b>Balance ton quoi</b> — Angèle" and edit.media.performer == "Angèle"
-        assert await db.get_deezer_audio(1) == "AUDIO_FILE_ID"
-
-        # Deuxième fois : fichier déjà prêt, rien à renvoyer
+        assert "Top France" in (await inline("")).button.text and "Rien pour" in (await inline("zzzz")).button.text
+        assert "sieste" in (await inline("panne")).button.text
+        await chosen("dz1", "IM1")
+        assert w.of("SendAudio")[0].chat_id == BOSS["id"] and w.of("DeleteMessage"), "l'envoi de préparation doit s'effacer"
+        edited = w.of("EditMessageMedia")[0]
+        assert edited.inline_message_id == "IM1" and edited.media.media == "AUDIO_FILE_ID" and edited.media.performer == "Angèle"
         await chosen("dz1", "IM2")
-        assert not session.of(SendAudio) and edits()[0].media.media == "AUDIO_FILE_ID"
-
-        # Sans « inline feedback » : le bouton ▶️ fait la même chose
-        session.calls.clear()
-        await dp.feed_update(bot, Update(update_id=next(counter), callback_query={
-            "id": "cbm", "from": VICTIM, "chat_instance": "ci", "data": "play:1", "inline_message_id": "IM3"}))
-        assert edits()[0].inline_message_id == "IM3" and "C'est parti" in session.of(AnswerCallbackQuery)[0].text
-
-        # Pochette introuvable : l'extrait part quand même, sans pochette
-        fake_tracks.append(deezer.Track(3, "Cassé", "X", "", 30, "https://cdn.example/broken.mp3",
-                                        "https://www.deezer.com/track/3", "", ""))
-        await chosen("dz3")
-        assert edits()[0].media.media == "https://cdn.example/broken.mp3"
-
-        # Morceau sans extrait : on ne touche à rien
-        await chosen("dz2")
-        assert not edits()
+        assert not w.of("SendAudio") and w.of("EditMessageMedia"), "extrait déjà prêt : rien à renvoyer"
+        await chosen("dz3", "IM3")
+        assert w.of("EditMessageMedia")[0].media.media == "https://cdn.example/broken.mp3"
+        await chosen("dz2", "IM4")
+        assert not w.of("EditMessageMedia"), "pas d'extrait : on ne touche à rien"
     finally:
         deezer.search, deezer.top_france, deezer.track, deezer.download = real
-    await send(RANDOM, "/start musique", chat=RANDOM["id"])
-    assert "@feurzizibot" in replies()[0] and "sans Entrée" in replies()[0]
 
-    # --- Sauvegardes ---
-    await send(RANDOM, "/backup")
-    assert not [c for c in session.calls if type(c).__name__ == "SendDocument"], "un membre a eu la base"
-    await send(ADMIN, "/backup")
-    upload = next(c for c in session.calls if type(c).__name__ == "SendDocument")
-    assert upload.chat_id == ADMIN["id"] and upload.document.data.startswith(b"SQLite format 3\x00")
-    assert "Envoyée en privé" in replies()[0]
-    saved = upload.document.data
-    quotes_before = await db.count_quotes()
-    await db.add_quote(RANDOM["id"], "Random", "phrase ajoutée après la sauvegarde", 1, 999999, ADMIN["id"])
 
-    async def fake_download(file, destination=None, **kwargs):
-        Path(destination).write_bytes(downloaded)
-
-    real_download = bot.download
-    object.__setattr__(bot, "download", fake_download)
+async def test_emojis_de_la_marque(w):
+    """Conversion, repli si Telegram refuse, et pas de renvoi pour un message identique."""
+    middleware = premium.PremiumEmojiMiddleware()
+    w.session.middleware(middleware)
     try:
-        doc = {"file_id": "DOC", "file_unique_id": "d", "file_name": "feurbot-2026-11-20-04h00.db"}
-        backup_msg = {"message_id": 5000, "date": int(time.time()), "chat": {"id": ADMIN["id"], "type": "private"},
-                      "from": {"id": 9006812840, "is_bot": True, "first_name": "FeurBot"}, "document": doc}
-        downloaded = b"pas une base"
-        await send(ADMIN, "/restore", chat=ADMIN["id"], reply_to=backup_msg)
-        assert "pas une sauvegarde valide" in replies()[0]
-        downloaded = saved
-        await send(ADMIN, "/restore", chat=ADMIN["id"], reply_to=backup_msg)
-        assert "Base restaurée" in replies()[0]
-        assert await db.count_quotes() == quotes_before, "la restauration n'a pas remis la base d'avant"
-        assert os.path.exists(os.path.join(os.path.dirname(cfg.db_path), "avant-restauration.db"))
-        assert await db.is_mod(MOD["id"]) is False and (await db.get_setting("feur", True)) is not None
+        premium.set_map({"🎉": "777"})
+        await w.bot.send_message(CHAT, "🎉 Fête <code>🎉</code> ⛔️")
+        text = w.public()[-1]
+        assert text.startswith('<tg-emoji emoji-id="777">🎉</tg-emoji> Fête <code>🎉</code> ')
+        assert premium.PACK["icones"]["⛔"] in text, "l'icône FeurBot passe avant celle du site"
+        await w.bot.send_message(CHAT, "x", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🎉 Fête", callback_data="x"), InlineKeyboardButton(text="🎉", callback_data="y")]]))
+        first, alone = w.of("SendMessage")[-1].reply_markup.inline_keyboard[0]
+        assert (first.text, first.icon_custom_emoji_id) == ("Fête", "777") and alone.text == "🎉"
+        w.session.fail = lambda m: TelegramBadRequest(method=m, message="custom emoji refusé") if "tg-emoji" in (m.text or "") else None
+        await w.bot.send_message(CHAT, "🎉 encore")
+        assert w.public()[-1] == "🎉 encore"
+        w.session.fail = lambda m: TelegramBadRequest(method=m, message="message is not modified")
+        w.session.calls.clear()
+        try:
+            await w.bot.edit_message_text("🎉 pareil", chat_id=CHAT, message_id=5)
+        except TelegramBadRequest:
+            pass
+        assert len(w.session.calls) == 1, "un double clic ferait perdre les emojis de la marque"
     finally:
-        object.__setattr__(bot, "download", real_download)
+        w.session.middleware.unregister(middleware)
+        premium.set_map({})
 
-    # --- Anti-flood ---
-    await db.set_setting("antiflood", "normal")
-    for state in (antiflood._recent, antiflood._strikes, antiflood._muted_until):
-        state.clear()
-    flooder = {"id": 888888, "is_bot": False, "first_name": "Spammeur"}
-    session.users[flooder["id"]] = flooder
 
-    async def burst(user, texts, **extra):
-        calls = []
-        for text in texts:
-            await send(user, text, **extra)
-            calls += session.calls
-        return calls
+# ---------------------------------------------------------------- Lancement
 
-    def of(calls, kind):
-        return [c for c in calls if isinstance(c, kind)]
 
-    # Discussion rapide mais normale : rien
-    calls = await burst(flooder, [f"je parle vite {i}" for i in range(5)])
-    assert not of(calls, RestrictChatMember), "5 messages rapides ne sont pas du flood"
-    # Rafale : 8 messages en moins de 6 s
-    calls = await burst(flooder, ["encore", "et encore", "toujours plus"])
-    mute = of(calls, RestrictChatMember)
-    assert len(mute) == 1 and mute[0].user_id == flooder["id"] and abs(mute[0].until_date - (time.time() + 60)) < 5
-    assert len(of(calls, DeleteMessages)[0].message_ids) == 8, "les 8 messages du flood doivent partir"
-    notice = [c for c in of(calls, SendMessage) if c.chat_id == CHAT][-1]
-    assert "flood" in notice.text and notice.reply_markup.inline_keyboard[0][0].callback_data.startswith("undo:")
-    assert any(c.text.startswith("#FLOOD") for c in of(calls, SendMessage))
-    # Ce qui arrive encore pendant que le mute se met en place est effacé, sans deuxième sanction
-    calls = await burst(flooder, ["je continue"])
-    assert of(calls, DeleteMessage) and not of(calls, RestrictChatMember)
-    # L'équipe peut annuler
-    await click(ADMIN, notice.reply_markup.inline_keyboard[0][0].callback_data)
-    assert session.of(RestrictChatMember)[0].permissions.can_send_messages
+async def main() -> int:
+    cfg = load_config()
+    assert cfg.chat_id == CHAT and cfg.log_chat_id == BOSS["id"]
+    db = Database(cfg.db_path, cfg.tz)
+    await db.connect()
+    session = FakeSession()
+    bot = Bot("9006812840:TEST", session=session, default=DefaultBotProperties(parse_mode="HTML"))
+    w = World(build_dispatcher(cfg, db), bot, db, session)
+    w.cfg = cfg
+    session.users[BOSS["id"]], session.status[BOSS["id"]] = BOSS, "administrator"
+    await db.track_user(User(**BOSS), active=False)
+    await db.set_setting("antiflood", "off")  # les tests envoient des rafales : il a son propre test
 
-    # Copier-coller : 4 fois le même message
-    repeater = {"id": 888889, "is_bot": False, "first_name": "Copieur"}
-    session.users[repeater["id"]] = repeater
-    calls = await burst(repeater, ["ACHÈTE MES CRYPTOS", "achète  mes cryptos", "salut", "Achète mes cryptos"])
-    assert not of(calls, RestrictChatMember)
-    calls = await burst(repeater, ["achète mes cryptos"])
-    assert of(calls, RestrictChatMember), "le même message 4 fois doit déclencher"
+    wanted, failed = sys.argv[1:], 0
+    tests = [(name, test) for name, test in globals().items() if name.startswith("test_") and (not wanted or any(k in name for k in wanted))]
+    for name, test in tests:
+        reset(w)
+        try:
+            await test(w)
+        except Exception:
+            failed += 1
+            print(f"❌ {name}")
+            traceback.print_exc(limit=-2)
+    print(f"{'❌' if failed else '✅'} {len(tests) - failed}/{len(tests)} tests passent")
+    return failed
 
-    # Récidive dans la journée : 10 min
-    antiflood._muted_until.clear()
-    calls = await burst(flooder, [f"spam {i}" for i in range(8)])
-    assert abs(of(calls, RestrictChatMember)[0].until_date - (time.time() + 600)) < 5
 
-    # Un album de 10 photos compte pour un seul message
-    photographer = {"id": 888890, "is_bot": False, "first_name": "Photographe"}
-    session.users[photographer["id"]] = photographer
-    calls = []
-    for i in range(10):
-        await send(photographer, None, media_group_id="album1",
-                   photo=[{"file_id": f"P{i}", "file_unique_id": f"p{i}", "width": 9, "height": 9}])
-        calls += session.calls
-    assert not of(calls, RestrictChatMember), "un album n'est pas du flood"
-
-    # Les admins ne sont jamais concernés
-    calls = await burst(GROUP_ADMIN, [f"annonce {i}" for i in range(12)])
-    assert not of(calls, RestrictChatMember)
-
-    # Réglages
-    await send(NOUSER, "/antiflood off")
-    assert await antiflood.get_mode(db) == "normal", "un membre a coupé l'anti-flood"
-    await send(ADMIN, "/antiflood strict")
-    assert await antiflood.get_mode(db) == "strict"
-    await send(ADMIN, "/antiflood")
-    assert "strict" in replies()[0] and "6 messages en 6 s" in replies()[0]
-    await send(ADMIN, "/antiflood off")
-    antiflood._recent.clear()
-    calls = await burst(flooder, [f"libre {i}" for i in range(12)])
-    assert not of(calls, RestrictChatMember), "anti-flood coupé : plus de mute"
-
-    # --- IA ---
-    os.environ["GROQ_API_KEY"] = "test"
-    asked = []
-
-    async def fake_ask(messages, name):
-        asked.append(messages)
-        if "panne" in messages[-1]["content"]:
-            raise ai.AIError("down")
-        return f"Réponse **n°{len(asked)}** pour {name} <script>"
-
-    real_ask, ai.ask = ai.ask, fake_ask
+async def run() -> int:
     try:
-        utils._cooldowns.clear()
-        await send(RANDOM, "/ia c'est quoi la capitale de l'Australie ?")
-        answer = replies()[0]
-        assert "<b>n°1</b>" in answer and "&lt;script&gt;" in answer, answer
-        assert asked[-1] == [{"role": "user", "content": "c'est quoi la capitale de l'Australie ?"}]
-        # Répondre au message de l'IA continue la conversation (avec l'historique)
-        ai_msg = {"message_id": 99, "date": int(time.time()), "text": "Réponse",
-                  "chat": {"id": CHAT, "type": "supergroup", "title": "feurchat"},
-                  "from": {"id": 9006812840, "is_bot": True, "first_name": "FeurBot"}}
-        utils._cooldowns.clear()
-        await send(RANDOM, "et la France ?", reply_to=ai_msg)
-        assert len(asked[-1]) == 3 and asked[-1][-1]["content"] == "et la France ?"
-        # /ia en réponse à un message : l'IA réagit à ce message
-        target = await send(VICTIM, "les pâtes c'est surcoté")
-        utils._cooldowns.clear()
-        await send(NOUSER, "/ia", reply_to=target)
-        assert "les pâtes c'est surcoté" in asked[-1][0]["content"]
-        # Anti-spam, panne, et coupure par un admin
-        await send(NOUSER, "/ia encore")
-        assert not replies(), "cooldown IA"
-        utils._cooldowns.clear()
-        await send(NOUSER, "/ia panne")
-        assert "sieste" in replies()[0]
-        await send(NOUSER, "/ia off")
-        assert await db.get_setting("ia", True), "un membre a coupé l'IA"
-        await send(ADMIN, "/ia off")
-        utils._cooldowns.clear()
-        await send(NOUSER, "/ia salut")
-        assert "désactivée" in replies()[0]
-        await send(ADMIN, "/ia on")
-    finally:
-        ai.ask = real_ask
-
-    # --- Résumé du soir ---
-    lines = await db.chat_lines()
-    assert lines and not any(row["text"].startswith(("/", ".")) for row in lines), "les commandes ne vont pas au résumé"
-    await send(VICTIM, None, sticker={"file_id": "S", "file_unique_id": "s", "type": "regular", "width": 9,
-                                      "height": 9, "is_animated": False, "is_video": False, "emoji": "😂"})
-    assert (await db.chat_lines())[-1]["text"] == "[sticker 😂]"
-    sent_to_ai = []
-
-    async def fake_complete(messages, max_tokens):
-        sent_to_ai.append(messages)
-        return "Grosse journée : **Victime** a parlé de pâtes. 🏆 Le moment du jour : feur."
-
-    real_complete, ai.complete = ai.complete, fake_complete
-    try:
-        await send(RANDOM, "/resume")
-        assert not sent_to_ai, "un membre a lancé le résumé"
-        await send(ADMIN, "/resume")
-        summary = [c for c in session.of(SendMessage) if c.chat_id == CHAT][-1].text
-        assert summary.startswith("📣 <b>Le résumé du jour</b>") and "<b>Victime</b>" in summary
-        transcript = sent_to_ai[-1][-1]["content"]
-        assert "Victime: " in transcript and "pâtes" in transcript
-        assert not await db.chat_lines(), "les messages résumés doivent être effacés"
-        await send(ADMIN, "/resume")
-        assert "Rien à résumer" in replies()[0]
-    finally:
-        ai.complete = real_complete
-
-    # Emoji premium : tout message HTML converti (sauf le code) ; si Telegram refuse, renvoyé avec les emoji ordinaires
-    session.middleware(premium.PremiumEmojiMiddleware())
-    premium.set_map({"🎉": "777"})
-    await bot.send_message(CHAT, "🎉 Fête <code>🎉</code>")
-    assert session.of(SendMessage)[-1].text == '<tg-emoji emoji-id="777">🎉</tg-emoji> Fête <code>🎉</code>'
-    await bot.send_message(CHAT, "Boutons", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🎉 Fête", callback_data="x"), InlineKeyboardButton(text="🎉", callback_data="y")]]))
-    first, alone = session.of(SendMessage)[-1].reply_markup.inline_keyboard[0]
-    assert (first.text, first.icon_custom_emoji_id) == ("Fête", "777") and (alone.text, alone.icon_custom_emoji_id) == ("🎉", None)
-    real_respond = session._respond
-
-    async def refuse_premium(bot_, method):
-        if "tg-emoji" in (getattr(method, "text", None) or ""):
-            raise TelegramBadRequest(method=method, message="Bad Request: custom emoji refusé")
-        return await real_respond(bot_, method)
-
-    session._respond = refuse_premium
-    await bot.send_message(CHAT, "🎉 encore")
-    assert session.of(SendMessage)[-1].text == "🎉 encore"
-    session._respond = real_respond
-    premium.set_map({})
-
-    # Tout le HTML envoyé (aide comprise) doit être valide
-    for _, _, text in help_module.SECTIONS.values():
-        check_html(text)
-    for role in help_module.ROLES:
-        check_html(help_module._menu(role)[0])
-    for text in welcome.DEFAULT_TEXTS:
-        check_html(text)
-
-    print("✅ Tous les tests passent")
-
-
-async def run():
-    try:
-        await main()
+        return await main()
     finally:
         for task in asyncio.all_tasks() - {asyncio.current_task()}:
             task.cancel()
 
 
 # aiosqlite garde un thread ouvert si un test échoue : on force la sortie
-exit_code = 0
+exit_code = 1
 try:
-    asyncio.run(run())
+    exit_code = min(asyncio.run(run()), 1)
 except BaseException:
     traceback.print_exc()
-    exit_code = 1
 sys.stdout.flush()
 sys.stderr.flush()
 os._exit(exit_code)
