@@ -16,11 +16,13 @@ import feur2  # noqa: E402
 import memes  # noqa: E402
 import memes2  # noqa: E402
 import memes3  # noqa: E402
+import objets  # noqa: E402
 import rendu  # noqa: E402
 from lottie import build, cadre, tgs  # noqa: E402
 
 SORTIE = Path(__file__).resolve().parents[2] / "build" / "feur"
-SCENES = {**feur.SCENES, **feur2.SCENES, **memes.SCENES, **memes2.SCENES, **memes3.SCENES}
+PERSONNAGES = {**feur.SCENES, **feur2.SCENES, **memes.SCENES, **memes2.SCENES, **memes3.SCENES}
+SCENES = {**PERSONNAGES, **objets.OBJETS}
 
 
 def fabrique(nom):

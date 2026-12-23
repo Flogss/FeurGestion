@@ -378,9 +378,9 @@ def _limites(node, t, m=(1, 0, 0, 1, 0, 0), visible=1.0):
         yield from _limites(kid, t, m, visible)
 
 
-def cadre(layers, marge=7, plafond=1.2):
+def cadre(layers, marge=9, plafond=1.2):
     """Agrandit ou réduit la scène pour qu'elle remplisse l'image sans jamais en sortir."""
-    points = [p for layer in layers for n in (layer[1] if isinstance(layer, tuple) else layer) if n for i in range(48) for p in _limites(n, i / 48)]
+    points = [p for layer in layers for n in (layer[1] if isinstance(layer, tuple) else layer) if n for i in range(180) for p in _limites(n, i / 180)]
     (x0, y0), (x1, y1) = (min(p[i] for p in points) for i in (0, 1)), (max(p[i] for p in points) for i in (0, 1))
     k = min((512 - 2 * marge) / (x1 - x0), (512 - 2 * marge) / (y1 - y0), plafond)
     place = {"p": (256 - k * (x0 + x1) / 2, 256 - k * (y0 + y1) / 2), "s": k}

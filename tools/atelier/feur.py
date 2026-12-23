@@ -3,7 +3,7 @@
 import math
 
 from effets import age, cligne, etoile, fumee, goutte, peigne, scintille, vole
-from lottie import TAU, D, G, Grad, P, capsule, ease, ell, follow, keys, move, osc, smooth, vertical
+from lottie import TAU, D, G, Grad, P, capsule, ell, follow, keys, move, osc, smooth, vertical
 from rig import BAS, BLANC, ENCRE, ROUGE, SOL, accroche, bouche, cheveux, corps, main, ombre_sol, plie, pose, sourcils, yeux, yeux_fermes
 
 

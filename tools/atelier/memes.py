@@ -2,9 +2,9 @@
 
 import math
 
-from effets import EAU, age, boum, cligne, etoile, fumee, goutte, mot, sueur, vole
-from lottie import TAU, D, G, Grad, P, capsule, ell, follow, keys, move, osc, smooth, vertical
-from rig import BLANC, BLEU, ENCRE, SOL, accroche, bouche, cheveux, corps, dents_lapin, main, ombre_sol, plie, pose, quoi, sourcils, yeux, yeux_fermes, yeux_quoi
+from effets import EAU, age, boum, cligne, etoile, fumee, mot, sueur, vole
+from lottie import TAU, D, G, Grad, P, capsule, ell, follow, keys, osc, smooth, vertical
+from rig import BLANC, BLEU, ENCRE, SOL, accroche, bouche, cheveux, corps, dents_lapin, main, ombre_sol, plie, pose, quoi, sourcils, yeux_quoi
 
 NUIT = BLEU["encre"]
 
@@ -180,5 +180,26 @@ def spirale(x, y, r0, r1, tours, sens=1, n=16):
     return smooth(pts, closed=False)
 
 
-SCENES = {f.__name__: f for f in (toutvabien, nerd, popcorn, chargement, bonk)}
-_ = (goutte, move, accroche, yeux_fermes)
+def question():
+    """« Quoi ? » L'erreur de débutant : QUOI pose la question, en toute innocence."""
+    sec = 2.4
+    monte = lambda t: keys(t, (0, 0), (0.06, 0), (0.16, 1, "back"), (0.84, 1), (0.92, 0, "in"), (1, 0))
+    penche = lambda t: keys(t, (0, 0), (0.08, 0), (0.20, 1, "back"), (0.46, 1), (0.56, -1, "io"), (0.82, -1), (0.94, 0), (1, 0))
+    suit = follow(penche, sec, 2.6, 0.3)
+    parle = lambda t: abs(osc(t, 5)) if 0.08 < t < 0.34 else 0
+    perso = pose(
+        quoi(
+            yeux_quoi(ouvert=lambda t: cligne(t, 0.50, 0.90), regard=lambda t: (10 * suit(t), -8 - 6 * monte(t)), pupille=0.86),
+            sourcils(BLEU, ecart=66, y=-94, r=lambda t: -10, r2=lambda t: -10 - 16 * monte(t), dy=lambda t: -6 * monte(t), dy2=lambda t: -20 * monte(t), s=0.85),
+            P(ell(-112, 40, 24, 14), ell(112, 40, 24, 14), fill="#ffb3c4", o=0.8),
+            bouche(BLEU, x=0, y=56, w=lambda t: 34 + 6 * parle(t), sourire=6, ouvre=lambda t: 12 + 34 * parle(t), dents=0, langue=0.5, croc=0), dents_lapin(0, 58, 0.62), b=lambda t: 0.10 * suit(t), tours=2,
+        ),
+        main("plate", -1, encre=NUIT, p=lambda t: (-172, 74 - 22 * monte(t)), r=lambda t: -20 - 18 * monte(t), s=0.86), main("plate", 1, encre=NUIT, p=lambda t: (172, 74 - 22 * monte(t)), r=lambda t: 20 + 18 * monte(t), s=0.86),
+        r=lambda t: 7 * suit(t), y=446, s=0.94,
+    )
+    lettres = lambda i, x: {"s": lambda t: max(0.001, keys(t, (0, 0), (0.06 + 0.035 * i, 0), (0.15 + 0.035 * i, 1, "back"), (0.82, 1), (0.90, 0, "in"), (1, 0))), "p": lambda t: (x * 0, 7 * osc(t, 2, 0.12 * i)), "r": lambda t: 4 * osc(t, 2, 0.12 * i)}
+    texte = G(mot("QUOI ?", 118, fill=Grad(0, -86, 0, 0, (0, "#ffffff"), (1, "#a9d3ff")), line=NUIT, w=30, bouge=lettres), p=(256, 128), r=-4)
+    return [[ombre_sol(), perso, texte]], sec, 0.30
+
+
+SCENES = {"quoi": question, "toutvabien": toutvabien, "nerd": nerd, "popcorn": popcorn, "chargement": chargement, "bonk": bonk}

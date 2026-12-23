@@ -2,10 +2,12 @@
 
 import math
 
-from effets import EAU, OR, age, boum, cligne, etoile, fumee, goutte, peigne, scintille, sueur, vole
-from lottie import TAU, D, G, Grad, P, capsule, ease, ell, follow, keys, mix, move, osc, smooth, vertical
-from rig import (BANANE, BAS, BLANC, BLEU, ENCRE, FEU, ROUGE, SOL, accroche, bouche, cheveu, cheveux, corps, dents_lapin, main, oeil, ombre_sol, plie, pose,
-                 quoi, sourcils, yeux, yeux_fermes, yeux_quoi)
+from effets import age, boum, cligne, etoile, fumee, goutte, scintille, sueur, vole
+from lottie import TAU, D, G, Grad, P, capsule, ease, ell, follow, keys, move, osc, smooth, vertical
+from rig import (
+    BANANE, BAS, BLANC, BLEU, ENCRE, ROUGE, SOL, accroche, bouche, cheveu, cheveux, corps, dents_lapin, main, ombre_sol, plie, pose, quoi,
+    sourcils, yeux, yeux_fermes, yeux_quoi,
+)
 
 
 def spirale(rayon, tours=2.6, sens=1, n=22):
@@ -415,7 +417,6 @@ def coeur():
     sec = 1.8
     bat = lambda t: max(0.0, math.sin(TAU * 2 * t)) ** 1.6  # deux battements
     ressort = follow(bat, sec, 4.2, 0.3)
-    rose = [vertical(-150, 30, "#ff2d7e", "#ff5a9e", "#ff8ab8"), vertical(-120, 30, "#ff7ab0", "#ffa9cc", "#ffd0e2"), vertical(-80, 30, "#ffe3ee", "#ffffff", "#ffffff")]
     b = lambda t: -0.07 * ressort(t) + 0.03 * osc(t, 1)
     flamme_coeur = lambda t: smooth([(0, -14), (-62, -44), (-104, -104), (-96 + 4 * osc(t, 2), -166), (-54, -190 - 6 * osc(t, 2, 0.2)), (-14, -164), (2 + 2 * osc(t, 2), -138), (22, -168), (62, -198 - 6 * osc(t, 2, 0.5)), (104 + 4 * osc(t, 2, 0.4), -168), (106, -104), (62, -44)], sharp=(6,), tension=0.38)
     petit = lambda t: move(flamme_coeur(t), 0, -24, 0.66)

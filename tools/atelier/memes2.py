@@ -2,10 +2,9 @@
 
 import math
 
-from effets import EAU, OR, age, boum, cligne, etoile, fumee, goutte, mot, scintille, sueur, vole
-from lottie import TAU, D, G, Grad, P, capsule, ease, ell, follow, keys, move, osc, smooth, vertical
-from rig import (BANANE, BAS, BLANC, BLEU, ENCRE, SOL, accroche, bouche, cheveux, corps, dents_lapin, main, oeil, ombre_sol, plie, pose, quoi,
-                 sourcils, yeux, yeux_quoi)
+from effets import age, boum, cligne, etoile, goutte, sueur, vole
+from lottie import TAU, D, G, Grad, P, capsule, ease, ell, follow, keys, osc, smooth
+from rig import BANANE, BLEU, ENCRE, bouche, cheveux, dents_lapin, main, oeil, ombre_sol, pose, quoi, sourcils, yeux, yeux_quoi
 
 NUIT = BLEU["encre"]
 HIBOU = {"encre": "#2c1710", "peau": Grad(-110, -150, 110, 170, (0, "#c98a5c"), (0.5, "#9a5f3c"), (1, "#5f3422")), "ombre": "#3f1f14", "reflet": "#ffe0c2",

@@ -6,9 +6,14 @@ et les départs décalés d'un téléphone à l'autre ne cassent pas l'image. La
 """
 
 import math
+import subprocess
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from PIL import Image
 
 from effets import EAU, OR, etoile, goutte, lunettes_pixel, vole
-from lottie import KAPPA, TAU, D, G, Grad, P, capsule, coupe, ell, mix, move, osc, vertical
+from lottie import KAPPA, TAU, D, G, Grad, P, build, capsule, coupe, ell, mix, move, osc, tgs, vertical
 from rig import BLEU, ENCRE, ROUGE, bouche, cheveux, dents_lapin, oeil, quoi, sourcils, yeux, yeux_fermes, yeux_quoi
 
 COLONNES, RANGEES, SECONDES = 8, 6, 3.0
@@ -240,3 +245,50 @@ def cases():
                 out.append((f"m{rang + 1}{col}", [creature(col, rang + 1, cotes, paires[min(col % 2, len(paires) - 1)])]))
     return out
 
+
+
+# ---------------------------------------------------------------- Fichiers
+
+SORTIE = Path(__file__).resolve().parents[2] / "build" / "mega"
+DEBUT = 14 / 180  # entre deux passages de lumière : la même image sert de pose fixe
+
+
+def _case(i):
+    """Une case : le .tgs animé, puis son image fixe de 100 × 100 pour le pack statique."""
+    from rendu import images
+
+    nom, calques = cases()[i]
+    contenu = tgs(build(nom, calques, SECONDES, DEBUT))
+    (SORTIE / f"{nom}.tgs").write_bytes(contenu)
+    images(SORTIE / f"{nom}.tgs", [0], 400)[0].resize((100, 100), Image.LANCZOS).save(SORTIE / f"{nom}.png")
+    return nom, len(contenu)
+
+
+def _assemble(args):
+    """Le mot entier à un instant donné, sur fond transparent."""
+    from rendu import images
+
+    numero, cote = args
+    feuille = Image.new("RGBA", (COLONNES * cote, RANGEES * cote))
+    for i in range(COLONNES * RANGEES):
+        feuille.alpha_composite(images(SORTIE / f"m{i // COLONNES}{i % COLONNES}.tgs", [numero], cote)[0], ((i % COLONNES) * cote, (i // COLONNES) * cote))
+    return feuille
+
+
+if __name__ == "__main__":
+    SORTIE.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor() as equipe:
+        poids = dict(equipe.map(_case, range(COLONNES * RANGEES)))
+        print(f"{len(poids)} cases, {sum(poids.values()) // 1024} Ko, la plus lourde {max(poids.values()) / 1024:.1f} Ko")
+        _assemble((0, 240)).save(SORTIE / "mega-statique.png")
+        _assemble((0, 64)).save(SORTIE / "mega-sticker.webp", lossless=True)
+        # Sticker vidéo : 512 de large, 30 images par seconde, 3 s au plus, 256 Ko au plus, sans son, fond transparent
+        vues = b"".join(v.tobytes() for v in equipe.map(_assemble, [(2 * n, 64) for n in range(89)]))
+    for debit in (440, 390, 340, 290):  # la transparence compte en plus : on baisse jusqu'à passer sous la limite
+        commun = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{COLONNES * 64}x{RANGEES * 64}", "-r", "30", "-i", "-", "-an",
+                  "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", f"{debit}k", "-row-mt", "1", "-passlogfile", "/tmp/mega-vp9"]
+        subprocess.run([*commun, "-pass", "1", "-f", "null", "/dev/null"], input=vues, check=True)
+        subprocess.run([*commun, "-pass", "2", str(SORTIE / "mega-sticker.webm")], input=vues, check=True)
+        if (SORTIE / "mega-sticker.webm").stat().st_size < 254 * 1024:
+            break
+    print("sticker vidéo", (SORTIE / "mega-sticker.webm").stat().st_size // 1024, "Ko")

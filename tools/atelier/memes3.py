@@ -2,10 +2,9 @@
 
 import math
 
-from effets import age, boum, cligne, etoile, fumee, goutte, mot, scintille, vole
-from lottie import TAU, D, G, Grad, P, capsule, ease, ell, follow, keys, move, osc, smooth, vertical
-from rig import (BANANE, BAS, BLANC, BLEU, ENCRE, ROUGE, SOL, accroche, bouche, cheveux, corps, dents_lapin, main, ombre_sol, plie, pose, quoi,
-                 sourcils, yeux, yeux_fermes, yeux_quoi)
+from effets import age, cligne, fumee, goutte, mot, scintille, vole
+from lottie import TAU, D, G, Grad, P, capsule, ell, follow, keys, move, osc, smooth, vertical
+from rig import BANANE, BAS, BLEU, ENCRE, ROUGE, SOL, accroche, bouche, cheveux, corps, main, ombre_sol, plie, pose, quoi, sourcils, yeux, yeux_quoi
 
 NUIT = BLEU["encre"]
 
@@ -222,7 +221,6 @@ def mytho():
 def greve():
     """En grève. C'est non, et il le fait savoir."""
     sec = 2.0
-    crie = lambda t: 1 if (t * 4) % 1 < 0.62 else 0
     onde = lambda t: max(0.0, osc(t, 4)) ** 0.7
     ressort = follow(lambda t: onde(t), sec, 5.0, 0.35)
     agite = lambda t: osc(t, 2)
