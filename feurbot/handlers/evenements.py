@@ -1,4 +1,4 @@
-"""Ce qui arrive sans qu'on le demande : un personnage passe, QUOI débarque, un intrus se cache, un cadeau tombe.
+"""Ce qui arrive sans qu'on le demande : un personnage passe, QUOI débarque, un intrus se cache, un souvenir revient, un cadeau tombe.
 
 Jamais dans un groupe endormi (trois personnes en dix minutes), jamais deux à la suite (deux heures d'écart), et le nombre par
 jour se règle dans /reglages. Rien ne dérange : ces messages arrivent sans notification et s'effacent s'ils n'ont servi à personne.
@@ -21,7 +21,7 @@ from ..moteur import pulse
 from ..targets import Target
 from ..univers import CREATIONS, duo, emoji, mega
 from ..utils import background, drop, on_cooldown, react, shorten, whisper_to
-from . import chasse
+from . import chasse, memoire
 from .recompenses import RARES, allowed, award, describe, offer, pick, progress
 from .reglages import is_on, value
 
@@ -54,7 +54,8 @@ async def maybe(message: Message, text: str, bot: Bot, db: Database, cfg: Config
         return
     if on_cooldown("apparition", GAP) or await db.count_use("événement:apparition") > PER_DAY[often]:
         return
-    kind = random.choices((wild, chasse.arrival, intruder), (6, 3, 2))[0]
+    kinds = {wild: 6, chasse.arrival: 3, intruder: 2} | ({memoire.recall: 3} if await memoire.old(db) else {})
+    kind = random.choices(list(kinds), list(kinds.values()))[0]
     background(kind(bot, db, cfg))
 
 

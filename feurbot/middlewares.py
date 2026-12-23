@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, Message
 from .commands import ADMIN, PUBLIC, STAFF
 from .config import Config
 from .db import Database, full_name
-from .handlers import antiflood, videur
+from .handlers import antiflood, memoire, videur
 from .handlers.reglages import is_on
 from .moteur import pulse
 from .targets import Target
@@ -160,7 +160,7 @@ class GroupMiddleware(BaseMiddleware):
             return
         pulse.hear(user.id)
         line, reply = _journal_line(message), message.reply_to_message
-        if line:
+        if line and user.id not in await memoire.forgotten(self.db):
             to = reply.from_user.id if reply and reply.from_user else None
             await self.db.add_chat_line(user.id, user.first_name, line, message.message_id, to)
 

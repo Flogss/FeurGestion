@@ -138,6 +138,15 @@ class FakeSession(BaseSession):
         if name == "SendPoll":
             assert 1 <= len(method.question) <= 300 and 2 <= len(method.options) <= 12
             assert all(1 <= len(option.text) <= 100 for option in method.options), method.options
+            if method.type == "quiz":
+                assert method.correct_option_ids and max(method.correct_option_ids) < len(method.options)
+                assert len(method.explanation or "") <= 200 and (method.explanation or "").count("\n") <= 2
+            return self._message(method, poll={
+                "id": f"POLL{self.last_id}", "question": method.question, "total_voter_count": 0, "is_closed": False,
+                "options": [{"persistent_id": str(i), "text": option.text, "voter_count": 0} for i, option in enumerate(method.options)],
+                "is_anonymous": bool(method.is_anonymous), "type": method.type or "regular", "allows_multiple_answers": False,
+                "allows_revoting": False, "members_only": False,
+            })
         if name == "GetMe":
             return User(id=BOT_ID, is_bot=True, first_name="FeurBot", username="feurzizibot")
         if name == "GetChatMember":
@@ -247,6 +256,17 @@ class World:
             message = {"reply_markup": {"inline_keyboard": [[{"text": "bouton", "callback_data": data}]]}, **message}
         self.session.calls.clear()
         await self.feed(callback_query={"id": str(next(self._ids)), "from": user, "chat_instance": "ci", "data": data, "message": message})
+
+    async def react(self, user, message, now=("🔥",), before=()):
+        """`user` met la réaction `now` sous `message` (rien : il la retire)."""
+        self.session.calls.clear()
+        old, new = ([{"type": "emoji", "emoji": face} for face in faces] for faces in (before, now))
+        await self.feed(message_reaction={"chat": message["chat"], "message_id": message["message_id"], "date": int(time.time()), "user": user,
+                                          "old_reaction": old, "new_reaction": new})
+
+    async def vote(self, user, poll_id, option):
+        self.session.calls.clear()
+        await self.feed(poll_answer={"poll_id": poll_id, "user": user, "option_ids": [option], "option_persistent_ids": [str(option)]})
 
     async def change(self, user, before, after, by=None, **extra):
         """Changement de statut dans le groupe : arrivée, départ, ban à la main…"""

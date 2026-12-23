@@ -8,6 +8,7 @@ Lancer : python tests/smoke.py            (tout)
 import ast
 import asyncio
 import importlib
+import json
 import os
 import re
 import subprocess
@@ -31,7 +32,7 @@ from feurbot import ai, commands, deezer, images, jokes, middlewares, premium, s
 from feurbot.app import build_dispatcher
 from feurbot.config import load_config
 from feurbot.db import Database
-from feurbot.handlers import emojis, events, games, help as help_module, profil, reglages, videur, welcome
+from feurbot.handlers import emojis, events, games, help as help_module, profil, reglages, rendezvous, videur, welcome
 
 
 # ---------------------------------------------------------------- Socle
@@ -776,13 +777,14 @@ async def test_ia_conversation(w):
         question = await w.say(member, "/ia c'est quoi le débat ?")
         text = w.public()[0]
         assert "pub.example" not in text and "@arnaque" not in text and "<b>vite</b>" in text and "&lt;script&gt;" in text, text
-        assert "les pâtes" in ask.asked[0][0]["content"], "l'IA doit avoir lu la conversation"
+        assert "les pâtes" in ask.asked[0][1]["content"] and "Curieux" in ask.asked[0][1]["content"], "l'IA sait qui parle, et de quoi"
         answer = {**list(w.session.shown.values())[-1][0]}
         await w.say(member, "/ia encore")
         assert not w.public() and "Doucement" in w.whispers(member)[0], "8 s entre deux questions"
         utils._cooldowns.clear()
         await w.say(member, "et la suite ?", reply_to=answer)
-        assert [m["role"] for m in ask.asked[-1]] == ["system", "user", "assistant", "user"]
+        assert [m["role"] for m in ask.asked[-1]] == ["system", "system", "user", "assistant", "user"]
+        assert ask.asked[-1][0] == ask.asked[0][0], "le début ne change jamais : c'est lui que Groq garde en cache"
         utils._cooldowns.clear()
         await w.say(other, "t'en penses quoi FeurBot ?")
         assert ask.asked[-1][-1]["content"] == "t'en penses quoi FeurBot ?" and w.public()
@@ -827,6 +829,22 @@ async def test_clash(w):
     with brain("Tu cuisines comme tu écris : avec les pieds.") as ask:
         await w.say(member, f"/clash {target['id']}")
         assert "avec les pieds" in w.public()[0] and "le meilleur en cuisine" in ask.asked[0][-1]["content"]
+        await w.press(member, "Répliquer")
+        assert "Ce n'est pas toi" in w.alerts()[0] and len(ask.asked) == 1
+        await w.press(target, "Répliquer")
+        assert "Moqueur" in w.public()[0] and "Moqueur" in ask.asked[1][-1]["content"], "la vanne revient à l'envoyeur"
+        assert "Déjà faites" in ask.asked[1][-1]["content"], "sous un autre angle"
+        left = [b.text for *_, markup in w.session.shown.values() for row in (markup.inline_keyboard if markup else []) for b in row]
+        assert "🔥 Répliquer" not in left, "une seule réplique"
+        utils._cooldowns.pop(f"clash:{member['id']}")
+        await w.say(member, "/clash")
+        assert "Moqueur" in w.public()[0] and not w.buttons(), "sans cible, tu l'as cherché"
+        utils._cooldowns.pop(f"clash:{member['id']}")
+        await w.db.set_setting("clash", False)
+        await w.say(member, f"/clash {target['id']}")
+        assert not w.public() and "coupées" in w.whispers(member)[0]
+        await w.db.set_setting("clash", True)
+        utils._cooldowns[f"clash:{member['id']}"] = float("-inf")
         assert "origine" in ask.asked[0][0]["content"], "les limites de la vanne doivent être dites"
         utils._cooldowns.pop(f"clash:{member['id']}")
         await w.say(member, f"/clash {target['id']}")
@@ -834,6 +852,11 @@ async def test_clash(w):
     utils._cooldowns.clear()
     await w.say(member, f"/clash {target['id']}")
     assert "espèce de" in w.public()[0], "sans IA, l'insulte vieille France"
+    silent = await w.person("Muette")
+    with brain("x") as ask:
+        utils._cooldowns.clear()
+        await w.say(member, f"/clash {silent['id']}")
+        assert not ask.asked and any(line in w.public()[0] for line in jokes.SILENT), "elle n'a rien dit : pas la peine de déranger l'IA"
 
 
 async def test_quoi_de_neuf(w):
@@ -849,6 +872,18 @@ async def test_quoi_de_neuf(w):
         assert "je reviens" not in ask.asked[-1][-1]["content"], "seulement depuis son dernier message"
         await w.dm(absent, "/quoi")
         assert "raté 6 messages" in w.whispers(absent)[0], "marche aussi en privé pour un membre"
+        await w.say(talker, "toi tu exagères <b>", reply_to=w.message(absent, "je reviens"))
+        await w.say(absent, "/quoi")
+        text = w.whispers(absent)[0]
+        assert "Pipelette</b> <a" in text and "toi tu exagères &lt;b&gt;" in text and text.index("répondu") < text.index("tout le monde"), "d'abord qui t'a répondu"
+        await w.db.set_setting("quoi_ia", False)
+        asked = len(ask.asked)
+        await w.say(absent, "/quoi")
+        assert "Ont parlé : Pipelette" in w.whispers(absent)[0] and len(ask.asked) == asked, "résumé coupé : les faits restent"
+        await w.db.set_setting("quoi_ia", True)
+    with brain(ai.AIError("panne")):
+        await w.say(absent, "/quoi")
+        assert "Ont parlé : Pipelette" in w.whispers(absent)[0] and "t'a répondu" in w.whispers(absent)[0]
 
 
 async def test_resume(w):
@@ -869,6 +904,12 @@ async def test_resume(w):
         assert "Victime: on parle de pâtes 3" in ask.asked[-1][-1]["content"]
         await w.say(BOSS, "/resume")
         assert "Rien à résumer" in w.whispers(BOSS)[0]
+        await w.db.conn.execute("DELETE FROM activity")
+        await w.db.conn.execute("INSERT INTO activity(user_id, day, count) VALUES (?, ?, 5)", (member["id"], w.db.today(-3)))
+        for i in range(12):
+            await w.say(member, f"encore des pâtes {i}")
+        await w.say(BOSS, "/resume")
+        assert "Record battu : <b>12 messages</b>" in w.public()[0], "le jour où le record tombe, et ce jour-là seulement"
     assert await w.db.chat_lines(), "gardés 48 h, pour /quoi"
     await w.db.conn.execute("UPDATE chat_log SET at = at - ?", (49 * HOUR,))
     await w.db.forget_old_lines()
@@ -876,19 +917,37 @@ async def test_resume(w):
 
 
 async def test_sondage(w):
+    """Un sondage écrit à la main, jamais deux fois de suite le même ; l'IA ne sert qu'à trancher un vrai débat du jour."""
+    polls = rendezvous.POLLS
+    assert len(polls) > rendezvous.REST + 5 and len({poll[0] for poll in polls}) == len(polls), "il en reste toujours à tirer"
+    assert all(3 <= len(set(poll)) == len(poll) <= 5 and len(poll[0]) <= 300 and max(map(len, poll[1:])) <= 100 for poll in polls)
     member = await w.person()
-    with brain("Un frigo **vide**, tu fais quoi ?\n1. Je pleure\n- Je commande\n• « Je mange le frigo »\nJe pleure") as ask:
+    await w.db.conn.execute("DELETE FROM chat_log")
+    await w.db.set_setting("sondages", [])
+    debate = {"question": "Ketchup sur les pâtes ?", "reponses": ["Crime", "Délice", " ", "Crime", "Que le dimanche"]}
+    with brain(json.dumps(debate)) as ask:
         await w.say(member, "/sondage")
-        assert not ask.asked
+        assert not w.of("SendPoll")
+        for _ in range(rendezvous.REST + 3):
+            await w.say(BOSS, "/sondage")
+            poll = w.of("SendPoll")[0]
+            assert poll.chat_id == CHAT and poll.is_anonymous and [poll.question, *(o.text for o in poll.options)] in polls
+        assert not ask.asked, "personne n'a parlé : pas de débat à chercher"
+        asked = await w.db.get_setting("sondages")
+        assert len(asked) == len(set(asked)) == rendezvous.REST
+
+        for i in range(rendezvous.ENOUGH_SAID):
+            await w.db.add_chat_line(member["id"], "Zoé", f"le ketchup c'est un crime {i}")
         await w.say(BOSS, "/sondage")
         poll = w.of("SendPoll")[0]
-        assert poll.chat_id == CHAT and poll.is_anonymous and poll.question == "Un frigo **vide**, tu fais quoi ?"
-        assert [o.text for o in poll.options] == ["Je pleure", "Je commande", "Je mange le frigo"]
-        await w.say(BOSS, "/sondage")
-        assert "Un frigo" in ask.asked[-1][-1]["content"], "les questions déjà posées doivent être évitées"
-    with brain("désolé je ne peux pas"):
-        await w.say(BOSS, "/sondage")
-        assert not w.of("SendPoll") and "sieste" in w.whispers(BOSS)[0]
+        assert poll.question == debate["question"] and [o.text for o in poll.options] == ["Crime", "Délice", "Que le dimanche"]
+        assert "un crime 3" in ask.asked[0][1]["content"]
+    for broken in (ai.AIError("panne"), "pas du JSON", '{"question": "", "reponses": []}', '{"question": "Seul ?", "reponses": ["oui"]}',
+                   '{"question": "Tu veux mourir ?", "reponses": ["oui", "non"]}', '{"question": "Écris au 06 12 34 56 78 ?", "reponses": ["oui", "non"]}',
+                   '{"question": "ZOÉ est nulle ?", "reponses": ["oui", "non"]}'):
+        with brain(broken):
+            await w.say(BOSS, "/sondage")
+        assert w.of("SendPoll")[0].question in {poll[0] for poll in polls}, broken
 
 
 async def test_rendez_vous(w):

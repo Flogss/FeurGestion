@@ -72,6 +72,19 @@ INSULT_ADJECTIVES = [
 ]
 
 
+# /clash sur quelqu'un qui n'a rien écrit depuis deux jours
+SILENT = [
+    "Deux jours sans un mot. Le groupe a failli s'améliorer.",
+    "Tu lis tout, tu dis rien. Les meubles font pareil, mais ils servent.",
+    "Ton silence, c'est ce que tu as écrit de mieux.",
+    "Le groupe a une plante verte. Elle participe plus que toi.",
+    "On t'a cru parti. Personne n'a vérifié.",
+    "À ce stade c'est plus de la discrétion, c'est de la poussière.",
+    "Ton dernier message est au musée, entre les dinosaures et la politesse.",
+    "Même tes fautes d'orthographe nous manquent. Un peu.",
+]
+
+
 def insult() -> str:
     """Insulte vieille France, quand l'IA n'est pas là pour faire mieux."""
     return f"espèce de {random.choice(INSULT_NOUNS)} {random.choice(INSULT_ADJECTIVES)}."

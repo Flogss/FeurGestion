@@ -12,7 +12,7 @@ from .app import build_dispatcher
 from .commands import sync_commands
 from .config import Config, load_config
 from .db import Database
-from .handlers import backup, events, proces, reglages, resume
+from .handlers import backup, events, proces, reglages, rendezvous, resume
 from .middlewares import RetryMiddleware
 from .premium import PremiumEmojiMiddleware
 
@@ -31,7 +31,7 @@ async def on_startup(bot: Bot, cfg: Config, db: Database) -> None:
     await sync_commands(bot, cfg, db)
     await reglages.load(db)
     await proces.resume_trial(bot, db, cfg)
-    for loop in (backup.backup_loop, resume.poll_loop, resume.summary_loop):
+    for loop in (backup.backup_loop, rendezvous.meeting_loop, resume.summary_loop):
         task = asyncio.create_task(loop(bot, db, cfg))
         _background.add(task)
         task.add_done_callback(_background.discard)

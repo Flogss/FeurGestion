@@ -50,6 +50,14 @@ def custom_id(emoji: str) -> str | None:
     return _state["map"].get(emoji.replace(VS16, ""))
 
 
+def only_ours(text: str) -> str:
+    """Retire les emojis qui n'ont pas de version FEUR (l'IA en invente malgré la consigne)."""
+    pattern = _state["pattern"]
+    if not pattern:
+        return text
+    return re.sub(rf"({pattern.pattern})| ?(?!{pattern.pattern}){_ANY.pattern[:-1]}", lambda match: match.group(1) or "", text)
+
+
 def convert(html: str) -> tuple[str, int]:
     """Remplace les emoji connus hors code, liens et emoji déjà premium. Renvoie le texte et le nombre de remplacements."""
     pattern = _state["pattern"]

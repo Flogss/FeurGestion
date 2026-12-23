@@ -27,7 +27,7 @@ HOUR, DAY = 3600, 86400
 def reset(w):
     """Mémoire vive remise à neuf entre deux tests (la base, elle, garde tout : chaque test a ses propres gens)."""
     for state in (utils._cooldowns, antiflood._recent, antiflood._strikes, moderation.silenced, moderation._undone,
-                  ia._threads, games._barrel, games._duels, profil._tagged, profil._sent, profil._avatars, w.session.shown,
+                  ia._threads, ia._burns, ai._left, games._barrel, games._duels, profil._tagged, profil._sent, profil._avatars, w.session.shown,
                   chasse._hunts, chasse._answered, chasse._falls, chasse._victims, moteur._decks, moteur._drawn, moteur._auras,
                   evenements._wild, evenements._caught, evenements._riddles, evenements._letters, welcome._greeted, proces._case, imposteur._games,
                   moteur.pulse.heard, moteur.pulse.said, erreurs.recent):
@@ -45,7 +45,7 @@ class Brain:
     def __init__(self, answer):
         self.answer, self.asked = answer, []
 
-    async def __call__(self, messages, max_tokens, models=ai.CHAT_MODELS, **options):
+    async def __call__(self, messages, max_tokens, models=ai.WRITE_MODELS, **options):
         self.asked.append(messages)
         if isinstance(self.answer, Exception):
             raise self.answer
@@ -107,6 +107,16 @@ def shorter(module, **values):
         yield
     finally:
         vars(module).update(real)
+
+
+@contextmanager
+def raises(kind):
+    """Ce qui suit doit échouer, et de cette façon-là."""
+    try:
+        yield
+    except kind:
+        return
+    raise AssertionError(f"{kind.__name__} attendue")
 
 
 def bubbles(w):

@@ -32,7 +32,7 @@ async def test_ecritures_simultanees(w):
         jobs = []
         for i in range(150):
             jobs += [db.bump(ALICE.id, "feur"), db.count_use("/top"), db.catch(ALICE.id, "rire"), db.track_user(ALICE, active=True),
-                     db.set_setting("essai", i), db.add_chat_line(ALICE.id, "Alice", "salut", i), db.react_to(i, 1), db.add_feur(ALICE.id),
+                     db.set_setting("essai", i), db.add_chat_line(ALICE.id, "Alice", "salut", i), db.react_to(i, 1, 1), db.add_feur(ALICE.id),
                      db.save_flocko(ALICE.id, 50, 3600), db.board("semaine", 0, 5), db.record(ALICE.id)]
         failures = Counter(repr(result) for result in await asyncio.gather(*jobs, return_exceptions=True) if isinstance(result, Exception))
         assert not failures, failures
@@ -117,8 +117,8 @@ async def test_souvenirs_en_base(w):
     db = await fresh()
     try:
         await db.add_chat_line(ALICE.id, "Alice", "phrase culte", 77, None)
-        assert (await db.react_to(77, 1))["reactions"] == 1 and (await db.react_to(77, -5))["reactions"] == 0
-        assert await db.react_to(404, 1) is None
+        assert (await db.react_to(77, 1, 1))["reactions"] == 1 and (await db.react_to(77, 1, -5))["reactions"] == 0
+        assert await db.react_to(404, 1, 1) is None
         for score in (3, 6, 4):
             await db.remember("moment", "phrase culte", score, ALICE.id, "Alice", 77)
         assert [row["score"] for row in await db.souvenirs()] == [6], "le même message ne se garde qu'une fois, à son meilleur score"

@@ -14,7 +14,7 @@ from ..filters import InManagedChat
 from ..targets import Target
 from ..utils import on_cooldown, react
 from . import chasse, evenements, imposteur
-from .ia import answer_call, continue_thread, is_ai_reply, is_called
+from .ia import converse
 from .notes import send_note
 from .profil import update_title
 from .recompenses import progress
@@ -38,9 +38,6 @@ async def on_message(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     if not text or await imposteur.on_clue(message, text):
         return
 
-    if is_ai_reply(message, bot):
-        await continue_thread(message, bot, db)
-        return
     tag = NOTE_TAG.match(text)
     row = await db.get_snippet("note", tag.group(1)) if tag else None
     if row:
@@ -50,10 +47,11 @@ async def on_message(message: Message, bot: Bot, db: Database, cfg: Config) -> N
         if await report(message, bot, db, cfg):
             await react(message, "🫡")
         return
-    if await is_called(text, bot):
-        await answer_call(message, bot, db)
+    reading = moteur.read(text)
+    trap = reading.quoi and reading.words <= 8  # « feurbot tu fais quoi » : il n'y a qu'une bonne réponse
+    if not trap and await converse(message, text, reading, bot, db):
         return
-    if not await chasse.on_text(message, text, bot, db, cfg) and not imposteur.playing(message.chat.id):
+    if not await chasse.on_text(message, reading, bot, db, cfg) and not imposteur.playing(message.chat.id):
         await evenements.maybe(message, text, bot, db, cfg)
 
 

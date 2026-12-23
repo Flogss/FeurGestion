@@ -32,6 +32,7 @@ PUBLIC = [
     ("profil", "Ta carte : titre, records, succès"),
     ("top", "Les classements"),
     ("quoi", "Ce que tu as raté, rien que pour toi"),
+    ("souvenir", "Ce qui a fait réagir le groupe"),
     ("ia", "Parler à l'IA"),
     ("clash", "Une vanne sur mesure pour quelqu'un"),
     ("notes", "Les notes du groupe"),
@@ -61,10 +62,12 @@ ADMIN = [
     ("welcome", "Le message de bienvenue"),
     ("resume", "Publier le résumé maintenant"),
     ("sondage", "Publier un sondage maintenant"),
+    ("quiz", "Publier « Qui a dit ça ? » maintenant"),
+    ("palmares", "Publier le palmarès de la semaine"),
     ("backup", "Recevoir une sauvegarde"),
 ]
 # Telegram n'affiche ces commandes qu'à la personne qui les tape. Pas celles qui s'utilisent en réponse à un message.
-PRIVATE = {"menu", "code", "collection", "emojis", "quoi", "notes", "help", "logs", "reglages"}
+PRIVATE = {"menu", "code", "collection", "emojis", "quoi", "souvenir", "notes", "help", "logs", "reglages"}
 
 
 def _commands(*groups) -> list[BotCommand]:

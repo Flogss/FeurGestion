@@ -13,11 +13,11 @@ from ..commands import PUBLIC
 from ..config import Config
 from ..db import Database
 from ..utils import background, edit, expandable
-from . import chasse, evenements
+from . import chasse, evenements, rendezvous
 from .backup import send_backup
 from .erreurs import recent
 from .reglages import admins_only
-from .resume import post_poll, post_summary
+from .resume import post_summary
 from .videur import AI_PER_DAY
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,7 @@ def _menu(*rows: list[tuple[str, str]]) -> InlineKeyboardMarkup:
 BUTTONS = _menu(
     [("👋 Un personnage", "don:perso"), ("❓ QUOI", "don:quoi"), ("🕵️ L'intrus", "don:intrus")],
     [("📰 Résumé", "don:resume"), ("🗳 Sondage", "don:sondage")],
+    [("❓ Qui a dit ça ?", "don:quiz"), ("🏆 Palmarès", "don:palmares")],
     [("💾 Sauvegarde", "don:sauvegarde"), ("🗑 Effacer la mémoire", "don:oubli")],
     [("Retour", "set:accueil")],
 )
@@ -86,13 +87,11 @@ async def _do(choice: str, callback: CallbackQuery, bot: Bot, db: Database, cfg:
         if choice == "sauvegarde":
             await send_backup(bot, db, cfg, callback.from_user.id, silent=False)
             return "Envoyée en privé"
-        if choice in ("resume", "sondage"):
-            if not ai.enabled():
-                return "Pas de clé d'IA."
-            published = await (post_summary if choice == "resume" else post_poll)(bot, db, cfg)
-            return "Rien à résumer depuis le dernier." if published is False else "Publié"
+        if choice == "resume" or choice in rendezvous.KINDS:
+            publish = post_summary if choice == "resume" else rendezvous.KINDS[choice]
+            return "Publié" if await publish(bot, db, cfg) else "Pas encore de quoi en faire un."
     except ai.AIError:
-        return "L'IA fait la sieste, réessaie dans un instant."
+        return "L'IA fait la sieste, réessaie dans un instant." if ai.enabled() else "Pas de clé d'IA."
     except TelegramAPIError as exc:
         return f"Telegram : {exc.message}"[:190]
     if choice == "oublier":

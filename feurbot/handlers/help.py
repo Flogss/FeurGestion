@@ -20,7 +20,8 @@ STAFF_ONLY = (
     "ban", "unban", "deban", "mute", "unmute", "demute", "kick", "warn", "info", "logs",
     "purge", "del", "suppr", "pin", "epingle", "unpin", "desepingle",
     "reglages", "réglages", "settings", "mod", "modo", "promote", "unmod", "unmodo", "demod", "demote",
-    "save", "note", "clear", "delnote", "welcome", "bienvenue", "resume", "résumé", "recap", "sondage",
+    "save", "note", "clear", "delnote", "welcome", "bienvenue", "resume", "résumé", "recap", "sondage", "quiz",
+    "palmares", "palmarès",
     "backup", "sauvegarde", "restore", "restaurer",
 )
 
@@ -56,15 +57,16 @@ PAGES = {
     ), (("Mes succès", "col:succes"),)),
     "ia": ("Me parler", "nerd", (
         "<b>Me parler</b>\n\n"
-        "Écris « feurbot » dans ta phrase, ou réponds à un de mes messages.\n"
-        "/clash <i>@pseudo</i> — une vanne sur mesure\n"
+        "Écris « feurbot » dans ta phrase, ou réponds à n'importe lequel de mes messages.\n"
+        "/clash <i>@pseudo</i> — une vanne sur mesure, avec droit de réponse\n"
         "/quoi — ce que tu as raté, rien que pour toi"
     ), ()),
     "groupe": ("Le groupe", "coeur", (
         "<b>Le groupe</b>\n\n"
+        "/souvenir — les phrases qui ont fait réagir\n"
         "/report <i>en réponse</i> — prévenir l'équipe, discrètement\n"
         f"/notes — les notes du groupe\n\n{MUSIC}"
-    ), ()),
+    ), (("Un souvenir", "mem:autre:0"), ("Mes données", "mem:moi"))),
 }
 STAFF = (
     "<b>🛡 Équipe</b>\nEn réponse, ou avec <i>@pseudo</i>\n\n"
@@ -78,7 +80,8 @@ ADMIN = (
     "/reglages — tout activer, doser ou couper\n"
     "/mod · /unmod <i>@pseudo</i>\n"
     "/save <i>nom texte</i> · /clear <i>nom</i> — les notes <code>#nom</code>\n"
-    "/welcome · /resume · /sondage · /backup"
+    "/welcome · /backup\n"
+    "/resume · /sondage · /quiz · /palmares — publier maintenant"
 )
 # /help <commande> : ce que le menu n'a pas la place de dire
 DETAILS = {
@@ -94,9 +97,10 @@ DETAILS = {
     "mega": "Le mot en géant. <code>/mega persos</code>, <code>/mega film</code> ou <code>/mega fixe</code> pour les autres versions.",
     "profil": "Ta carte. En réponse à quelqu'un, ou avec @pseudo : la sienne.",
     "top": "Les classements. Le premier repart de zéro chaque jour qui passe : seuls les sept derniers comptent.",
-    "quoi": "Ce qui s'est dit depuis ton dernier message, en trois lignes, pour toi seul.",
+    "quoi": "Qui t'a répondu et ce qui s'est dit depuis ton dernier message, pour toi seul.",
+    "souvenir": "Un message qui fait réagir plusieurs personnes entre ici et peut revenir plus tard. « Mes données » montre ce que je garde de toi, et l'efface.",
     "ia": "Le plus simple : écris « feurbot » dans ta phrase, ou réponds à un de mes messages. <code>/ia question</code> marche aussi.",
-    "clash": "Réponds à quelqu'un avec /clash. Je lis ses derniers messages et je fais le reste.",
+    "clash": "Réponds à quelqu'un avec /clash. Je lis ses derniers messages et je fais le reste. La cible a droit à une réplique.",
     "report": "Réponds au message avec /report (ou @admin). L'équipe le reçoit en privé, avec les boutons pour agir.",
     "notes": "Écris <code>#nom</code> pour sortir une note.",
 }

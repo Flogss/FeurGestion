@@ -46,9 +46,8 @@ _falls: dict[int, deque] = {}  # personne -> ses derniers « quoi »
 _victims: deque[tuple[float, int]] = deque(maxlen=20)
 
 
-async def on_text(message: Message, text: str, bot: Bot, db: Database, cfg: Config) -> bool:
+async def on_text(message: Message, reading: moteur.Reading, bot: Bot, db: Database, cfg: Config) -> bool:
     """Tout message ordinaire du groupe. True si le bot y a répondu (ou compte le faire)."""
-    reading = moteur.read(text)
     if reading.serious:
         pulse.hush(1800)
         return False
@@ -71,6 +70,7 @@ async def on_text(message: Message, text: str, bot: Bot, db: Database, cfg: Conf
 async def _quoi(message: Message, reading: moteur.Reading, bot: Bot, db: Database, cfg: Config) -> None:
     user, chat = message.from_user, message.chat.id
     total = await db.add_feur(user.id)
+    await db.bump(user.id, "victime")  # par jour, pour le palmarès de la semaine
     if not await is_on(db, "feur") or pulse.hushed():
         return
     now = time.monotonic()

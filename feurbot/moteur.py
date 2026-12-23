@@ -30,6 +30,7 @@ _FAMILY = (
 _SERIOUS = re.compile(
     r"\b(?:d[ée]c[èe]s|d[ée]c[ée]d[ée]e?s?|enterrement|obs[èe]ques|condol[ée]ances|fun[ée]railles|en deuil|suicid\w*|cancer|chimio\w*"
     r"|aux urgences|[àa] l'h[ôo]pital|hospitalis\w+|d[ée]pressi(?:on|f|ve)|agress(?:[ée]e?s?|er|ion)|viol(?:[ée]e?s?|er)?|harc[èe]l\w+|fausse couche"
+    r"|(?:envie de|veux|voudrais) (?:mourir|crever|en finir|dispara[îi]tre)|(?:me|se) tuer|plus envie de vivre"
     rf"|{_FAMILY} (?:est|vient de) (?:morte?|mourir))\b",
     re.I,
 )

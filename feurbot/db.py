@@ -389,6 +389,21 @@ class Database:
             row = await cur.fetchone()
         return int(row["n"]), row["people"]
 
+    async def best_day(self) -> int:
+        """Le plus grand nombre de messages en un jour, aujourd'hui non compris."""
+        async with self.conn.execute(
+            "SELECT MAX(n) AS n FROM (SELECT SUM(count) AS n FROM activity WHERE day < ? GROUP BY day)", (self.today(),)
+        ) as cur:
+            return (await cur.fetchone())["n"] or 0
+
+    async def regulars(self, days: int, limit: int) -> list[aiosqlite.Row]:
+        """Ceux qui ont le plus écrit ces derniers jours (user_id, first_name)."""
+        async with self.conn.execute(
+            "SELECT a.user_id, u.first_name FROM activity a JOIN users u ON u.user_id = a.user_id "
+            "WHERE a.day >= ? AND u.first_name != '' GROUP BY a.user_id ORDER BY SUM(a.count) DESC LIMIT ?", (self.today(1 - days), limit),
+        ) as cur:
+            return list(await cur.fetchall())
+
     async def add_points(self, user_id: int, points: int) -> None:
         """Les points font les titres et le classement de la semaine."""
         await self.conn.execute("UPDATE users SET points = points + ? WHERE user_id = ?", (points, user_id))
@@ -881,9 +896,11 @@ class Database:
         await self.conn.execute("DELETE FROM chat_log WHERE at < ?", (int(time.time()) - hours * 3600,))
         await self.conn.commit()
 
-    async def react_to(self, message_id: int, change: int) -> aiosqlite.Row | None:
-        """Une réaction de plus ou de moins sur un message récent. Retourne ce message, ou None s'il n'est plus gardé."""
-        await self.conn.execute("UPDATE chat_log SET reactions = MAX(0, reactions + ?) WHERE message_id = ?", (change, message_id))
+    async def react_to(self, message_id: int, by: int, change: int) -> aiosqlite.Row | None:
+        """Une réaction de plus ou de moins sur un message récent (s'applaudir soi-même ne compte pas). None s'il n'est plus gardé."""
+        await self.conn.execute(
+            "UPDATE chat_log SET reactions = MAX(0, reactions + ?) WHERE message_id = ? AND user_id != ?", (change, message_id, by)
+        )
         await self.conn.commit()
         async with self.conn.execute("SELECT * FROM chat_log WHERE message_id = ?", (message_id,)) as cur:
             return await cur.fetchone()
@@ -891,15 +908,18 @@ class Database:
     # --- Mémoire du groupe ---
 
     async def remember(
-        self, kind: str, text: str, score: int = 0, user_id: int | None = None, name: str | None = None, message_id: int | None = None
-    ) -> None:
-        """Garde un souvenir ; le même message, plus applaudi qu'avant, ne fait que monter."""
-        await self.conn.execute(
-            "INSERT INTO souvenirs(kind, message_id, user_id, name, text, score, at) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(message_id) DO UPDATE SET score = MAX(score, excluded.score)",
-            (kind, message_id, user_id, name, text, score, int(time.time())),
+        self, kind: str, text: str, score: int = 0, user_id: int | None = None, name: str | None = None,
+        message_id: int | None = None, at: int | None = None,
+    ) -> bool:
+        """Garde un souvenir ; le même message, plus applaudi qu'avant, ne fait que monter. True s'il est nouveau."""
+        cur = await self.conn.execute(
+            "INSERT OR IGNORE INTO souvenirs(kind, message_id, user_id, name, text, score, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (kind, message_id, user_id, name, text, score, at or int(time.time())),
         )
+        if not cur.rowcount:
+            await self.conn.execute("UPDATE souvenirs SET score = MAX(score, ?) WHERE message_id = ?", (score, message_id))
         await self.conn.commit()
+        return cur.rowcount > 0
 
     async def souvenirs(self, kind: str | None = None, user_id: int | None = None) -> list[aiosqlite.Row]:
         """Du plus applaudi au moins applaudi."""
@@ -908,6 +928,10 @@ class Database:
             {"kind": kind, "who": user_id},
         ) as cur:
             return list(await cur.fetchall())
+
+    async def forget_souvenir(self, souvenir_id: int) -> None:
+        await self.conn.execute("DELETE FROM souvenirs WHERE id = ?", (souvenir_id,))
+        await self.conn.commit()
 
     async def forget_souvenirs(self, days: int) -> None:
         await self.conn.execute("DELETE FROM souvenirs WHERE at < ?", (int(time.time()) - days * 86400,))

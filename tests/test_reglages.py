@@ -114,7 +114,7 @@ async def test_donnees(w):
         await w.press(BOSS, "Sondage")
         assert w.of("SendPoll")
     await w.press(BOSS, "Résumé")
-    assert "Pas de clé" in w.of("AnswerCallbackQuery")[0].text
+    assert "Pas " in w.of("AnswerCallbackQuery")[0].text, "sans clé, ou sans rien à résumer : il le dit"
     called = []
 
     async def fake(*_):

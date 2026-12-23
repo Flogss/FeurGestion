@@ -24,6 +24,8 @@ async def test_moteur_lecture(w):
         reading = moteur.read(text)
         assert reading.serious and not reading.quoi and not reading.mood, text
     assert not moteur.read("je suis mort mdr").serious and not moteur.read("on est morts de rire").serious
+    assert moteur.read("j'ai plus envie de vivre").serious and moteur.read("franchement je veux mourir").serious
+    assert not moteur.read("j'ai envie de mourir ptdrrr").serious
     assert moteur.read("mdrrr").mood == "🤣" and moteur.read("bonne nuit tout le monde").mood == "😴" and moteur.read("salut").mood is None
 
 

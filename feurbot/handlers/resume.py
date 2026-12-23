@@ -1,15 +1,14 @@
-"""Les deux rendez-vous du jour, écrits par l'IA : le sondage de 18 h et le résumé de 23 h (/sondage et /resume pour les lancer)."""
+"""Le résumé de 23 h, écrit par l'IA (/resume pour le lancer), et ce que le bot retient ou oublie chaque soir."""
 
 import asyncio
 import logging
-import re
 from datetime import datetime
 
 from aiogram import Bot, Router
 from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import Command, CommandObject
-from aiogram.types import InputPollOption, Message
+from aiogram.filters import Command
+from aiogram.types import Message
 
 from .. import ai
 from ..config import Config
@@ -17,15 +16,17 @@ from ..db import Database
 from ..filters import IsAdmin
 from ..univers import EMOJIS
 from ..utils import PREFIXES, every_day, whisper
+from . import memoire
 from .reglages import is_on
 
 log = logging.getLogger(__name__)
 
 router = Router(name="resume")
 
-POLL_HOUR, SUMMARY_HOUR = 18, 23  # heure du groupe
+SUMMARY_HOUR = 23  # heure du groupe
 MIN_MESSAGES = 10  # en dessous, pas de résumé : il ne s'est rien passé
 CHUNK_CHARS = 14000  # au-delà, on résume par morceaux puis on assemble
+LEARN_CHARS = 9000  # ce que l'IA relit ensuite pour repérer les blagues qui ont pris
 
 SYSTEM = (
     "Tu es FeurBot, le bot du groupe Telegram « feurchat ». On te donne les messages du jour (heure, pseudo, "
@@ -42,12 +43,6 @@ SYSTEM = (
 NOTES = (
     "Résume ce morceau de conversation en notes factuelles et courtes (qui, quoi, phrases marquantes avec "
     "pseudos), pour un résumé final écrit plus tard. 15 lignes maximum."
-)
-POLL = (
-    "Tu es FeurBot, le bot d'un groupe Telegram français de potes. Invente LE sondage absurde du jour : une question "
-    "courte et drôle à laquelle tout le monde a envie de répondre d'un clic, puis 3 ou 4 réponses très courtes et drôles. "
-    "Exactement ce format, une ligne chacune et rien d'autre :\nla question ?\nréponse\nréponse\nréponse\n"
-    "Pas de politique, de religion, de sexe ni de vraie personne."
 )
 
 
@@ -88,60 +83,40 @@ async def post_summary(bot: Bot, db: Database, cfg: Config) -> bool:
     if len(rows) < MIN_MESSAGES:
         return False
     summary = await _summarize(rows, cfg)
-    await bot.send_message(cfg.chat_id, f"<b>📰 Le résumé du jour</b>\n\n{ai.to_html(summary)}")
+    await bot.send_message(cfg.chat_id, f"<b>📰 Le résumé du jour</b>\n\n{ai.to_html(summary)}{await _record(db)}")
     await db.set_setting("resume_last_id", rows[-1]["id"])
     log.info("Résumé publié (messages jusqu'à #%s)", rows[-1]["id"])
+    await memoire.learn(transcript(rows, cfg)[-LEARN_CHARS:], db)
     return True
+
+
+async def _record(db: Database) -> str:
+    """Une ligne de plus, seulement le jour où le record du groupe tombe."""
+    today, _ = await db.day_activity()
+    return f"\n📈 Record battu : <b>{today} messages</b> dans la journée." if today > await db.best_day() > 0 else ""
 
 
 async def summary_loop(bot: Bot, db: Database, cfg: Config) -> None:
     async def job() -> None:
         await db.forget_old_lines()  # même sans résumé : le bot ne garde pas les conversations
+        await memoire.tidy(db)
         if ai.enabled() and await is_on(db, "resume"):
             await post_summary(bot, db, cfg)
 
     await every_day("Résumé", SUMMARY_HOUR, bot, db, cfg, job)
 
 
-async def post_poll(bot: Bot, db: Database, cfg: Config) -> None:
-    """Un clic anonyme : la porte d'entrée de ceux qui n'osent pas écrire."""
-    recent = await db.get_setting("sondages", [])
-    prompt = POLL + (f"\nDéjà posées, trouve autre chose : {' / '.join(recent)}" if recent else "")
-    text = await ai.complete([{"role": "system", "content": POLL}, {"role": "user", "content": prompt}], 700)
-    # « 1. », « - », « • » ou des guillemets devant les lignes : on les retire
-    lines = [re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", line).strip(' "«»*') for line in text.split("\n")]
-    question, *options = [line for line in lines if line] or [""]
-    options = list(dict.fromkeys(option[:100] for option in options))[:4]
-    if len(options) < 2:
-        raise ai.AIError(f"sondage illisible : {text[:200]!r}")
-    await bot.send_poll(cfg.chat_id, question[:300], [InputPollOption(text=option) for option in options], is_anonymous=True)
-    await db.set_setting("sondages", [*recent, question][-10:])
-
-
-async def poll_loop(bot: Bot, db: Database, cfg: Config) -> None:
-    async def job() -> None:
-        if ai.enabled() and await is_on(db, "sondage"):
-            await post_poll(bot, db, cfg)
-
-    await every_day("Sondage", POLL_HOUR, bot, db, cfg, job)
-
-
-@router.message(Command("resume", "résumé", "recap", "sondage", prefix=PREFIXES, ignore_case=True), IsAdmin())
-async def cmd_publish(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
+@router.message(Command("resume", "résumé", "recap", prefix=PREFIXES, ignore_case=True), IsAdmin())
+async def cmd_publish(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     if not ai.enabled():
         await whisper(message, "🤖 Pas de clé d'IA.")
         return
     await bot.send_chat_action(message.chat.id, ChatAction.TYPING)
     try:
-        if command.command.lower() == "sondage":
-            await post_poll(bot, db, cfg)
-        elif not await post_summary(bot, db, cfg):
-            await whisper(message, "📰 Rien à résumer depuis le dernier.")
-            return
+        done = await post_summary(bot, db, cfg)
     except ai.AIError:
         await whisper(message, "🤖 L'IA fait la sieste, réessaie dans un instant.")
-        return
     except TelegramAPIError as exc:
         await whisper(message, f"❌ Telegram : {exc.message}")
-        return
-    await whisper(message, "✅ Publié")
+    else:
+        await whisper(message, "✅ Publié" if done else "📰 Rien à résumer depuis le dernier.")
