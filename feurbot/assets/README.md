@@ -1,0 +1,2 @@
+- `Geist-*.ttf` : police Geist, © 2024 The Geist Project Authors (https://github.com/vercel/geist-font), licence SIL OFL 1.1 (https://openfontlicense.org).
+- `emoji.json` : identifiants des packs t.me/addemoji/feurbot_by_feurzizibot et t.me/addemoji/grandfeur_by_feurzizibot, écrits par `tools/emoji_pack.py --publier`.
