@@ -393,6 +393,23 @@ async def test_raid_banni(w):
     assert not held(w), "l'alerte est finie"
 
 
+async def test_raid_d_un_seul_coup(w):
+    """Vingt comptes dans la même seconde, puis deux personnes de l'équipe qui décident en même temps."""
+    await w.db.set_setting("raid_en_cours", None)
+    modo = await w.person("Modo")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    raiders = [await w.person(f"Vague {number}", messages=None) for number in range(20)]
+    await asyncio.gather(*(w.join(person) for person in raiders))
+    everyone = {person["id"] for person in raiders}
+    assert set(held(w)) == everyone and set((await w.db.get_setting("raid_en_cours"))["ids"]) == everyone, "personne n'échappe à la liste"
+    assert sum("Un raid ?" in text for text in w.whispers(BOSS)) == 1, "une seule alerte"
+    await w.press(BOSS, "Les bannir")
+    await asyncio.gather(w.press(BOSS, "Oui, tous"), w.press(modo, "Les laisser entrer"))
+    await asyncio.sleep(1.3)
+    freed = [call for call in w.of("RestrictChatMember") if call.permissions.can_send_messages]
+    assert bool(w.of("BanChatMember")) != bool(freed), "deux ordres contraires : un seul compte"
+
+
 async def test_raid_pour_rien(w):
     """Un lien partagé dans un autre groupe : du monde arrive, mais ce sont de vraies gens."""
     await w.db.set_setting("raid_en_cours", None)

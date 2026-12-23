@@ -110,25 +110,25 @@ async def crown(db: Database) -> dict | None:
     """{"id", "since", "won"} : qui la porte, règne compté jusqu'où, dernier duel gagné. None : elle est à terre."""
     held = await db.get_setting("couronne")
     if held and time.time() - held["won"] > CROWN_HOLDS:
-        await _count_reign(held, db)
-        await db.set_setting("couronne", None)
+        await _pass_crown(held, None, db)
         return None
     return held
 
 
-async def _count_reign(held: dict, db: Database) -> None:
-    minutes = int(time.time() - held["since"]) // 60
+async def _pass_crown(held: dict | None, now_held: dict | None, db: Database) -> None:
+    """La couronne d'abord, le règne ensuite : un duel qui finit pendant qu'on compte ne se la fait pas reprendre."""
+    await db.set_setting("couronne", now_held)
+    minutes = int(time.time() - held["since"]) // 60 if held else 0
     if minutes > 0:
-        held["since"] += minutes * 60
         await db.bump(held["id"], "regne", minutes)
 
 
 async def settle_crown(db: Database) -> None:
     """Le règne en cours compte aussi : à appeler avant de montrer un classement."""
     held = await crown(db)
-    if held and time.time() - held["since"] >= 60:
-        await _count_reign(held, db)
-        await db.set_setting("couronne", held)
+    whole = int(time.time() - held["since"]) // 60 * 60 if held else 0  # minutes entières : le reste comptera la prochaine fois
+    if whole:
+        await _pass_crown(held, {**held, "since": held["since"] + whole}, db)
 
 
 async def _claim_crown(winner: int, loser: int, db: Database) -> str:
@@ -139,9 +139,7 @@ async def _claim_crown(winner: int, loser: int, db: Database) -> str:
         return "\n👑 La couronne ne bouge pas."
     if held and held["id"] != loser:
         return ""
-    if held:
-        await _count_reign(held, db)
-    await db.set_setting("couronne", {"id": winner, "since": now, "won": now})
+    await _pass_crown(held, {"id": winner, "since": now, "won": now}, db)
     await db.bump(winner, "couronne")
     return "\n👑 <b>La couronne change de tête.</b>" if held else "\n👑 <b>La couronne était à terre. Plus maintenant.</b>"
 

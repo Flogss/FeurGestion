@@ -246,8 +246,10 @@ async def test_donner(w):
     assert "Quel double" in w.whispers(giver)[0] and list(w.buttons()) == [f"×{collection.GIFTS_PER_DAY + 2}"]
     data = f"don2:rire:{friend['id']}"
     for _ in range(collection.GIFTS_PER_DAY):
+        utils._cooldowns.clear()
         await w.click(giver, data)
         assert "offre" in w.public()[0] and "Mort de rire" in w.public()[0]
+    utils._cooldowns.clear()
     await w.click(giver, data)
     assert "par jour" in w.alerts()[0] and not w.public()
     assert (await w.db.owned(friend["id"]))["rire"] == collection.GIFTS_PER_DAY and (await w.db.owned(giver["id"]))["rire"] == 3

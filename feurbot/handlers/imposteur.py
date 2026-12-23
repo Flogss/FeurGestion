@@ -239,22 +239,25 @@ async def on_impostor(callback: CallbackQuery, bot: Bot) -> None:
             await callback.answer("C'est complet.")
             return
         game.players[user.id] = user.first_name
-        await callback.answer("Tu joues. Reste dans le coin.")
-        await edit(callback, *_lobby(game))
         if len(game.players) >= MOST:
-            game.step.set()
+            game.step.set()  # avant toute attente, comme « Lancer » : plus tard, ce serait le tour du premier joueur qui sauterait
+        await callback.answer("Tu joues. Reste dans le coin.")
+        if not game.words:
+            await edit(callback, *_lobby(game))
         return
     if user.id not in game.players:
         await callback.answer("Tu ne joues pas dans cette partie.", show_alert=True)
         return
     if choice == "lance":
-        if len(game.players) < FEWEST:
+        if game.words:
+            await callback.answer()  # double appui : c'est déjà parti
+        elif len(game.players) < FEWEST:
             await callback.answer(f"Il faut être {FEWEST}. Appelle du monde.", show_alert=True)
         elif user.id != next(iter(game.players)):
             await callback.answer("C'est à la personne qui a ouvert la partie de lancer.")
         else:
-            await callback.answer()
             game.step.set()
+            await callback.answer()
     elif choice == "mot":
         await callback.answer(f"Ton mot : {game.words[user.id]}\n\nGarde-le pour toi.", show_alert=True)
     elif choice == "vote" and game.voting:

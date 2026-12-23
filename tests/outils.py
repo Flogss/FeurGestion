@@ -1,5 +1,6 @@
 """Ce que tous les tests partagent : le vrai bot face au faux Telegram, une IA de test, et de quoi forcer le hasard."""
 
+import asyncio
 import json
 import logging
 import os
@@ -36,7 +37,7 @@ def reset(w):
     moteur.pulse.quiet_until = float("-inf")
     utils._admin_cache.update(ids=frozenset(), at=float("-inf"))
     utils._own_reactions["allowed"] = True
-    w.session.fail, w.session.own_reactions, w.may_break = None, False, False
+    w.session.fail, w.session.own_reactions, w.may_break, w.session.lag = None, False, False, lambda: 0
     w.session.calls.clear()
 
 
@@ -80,7 +81,7 @@ class Complaints(logging.Handler):
         self.heard = []
 
     def emit(self, record):
-        self.heard.append(record.getMessage())
+        self.heard.append(record.getMessage() + (f" ({type(record.exc_info[1]).__name__} : {record.exc_info[1]})" if record.exc_info else ""))
 
 
 complaints = Complaints()
@@ -97,6 +98,16 @@ def luck(value):
         yield
     finally:
         random.random = real
+
+
+@contextmanager
+def hurry():
+    """Les attentes passent en un clin d'œil."""
+    real, asyncio.sleep = asyncio.sleep, lambda seconds, result=None: real(min(seconds, 0.001), result)
+    try:
+        yield
+    finally:
+        asyncio.sleep = real
 
 
 @contextmanager

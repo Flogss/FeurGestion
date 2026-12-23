@@ -1,6 +1,7 @@
 """Un faux Telegram, sans réseau : il répond comme l'API et garde tout ce que le bot a envoyé."""
 
 import time
+from asyncio import sleep as network  # la vraie, même quand un test remplace asyncio.sleep
 from html.parser import HTMLParser
 
 from aiogram.client.session.base import BaseSession
@@ -12,7 +13,9 @@ from aiogram.types import (
     ChatMemberLeft,
     ChatMemberMember,
     ChatMemberRestricted,
+    File,
     Message,
+    PhotoSize,
     Update,
     User,
     UserProfilePhotos,
@@ -75,15 +78,16 @@ class FakeSession(BaseSession):
         super().__init__()
         self.calls, self.shown = [], {}
         self.status, self.users, self.last_id = {}, {}, 100_000
-        self.linked = None
+        self.linked, self.photo = None, None  # chat lié ; photo de profil de tout le monde (des octets)
         self.fail = None  # fonction (méthode) -> exception à lever, pour simuler les pannes
         self.own_reactions = False  # le groupe permet-il les réactions avec nos emojis ?
+        self.lag = lambda: 0  # secondes de réseau à chaque appel : c'est pendant ce temps que deux appuis se croisent
 
     async def close(self):
         pass
 
     async def stream_content(self, *args, **kwargs):
-        raise NotImplementedError
+        yield self.photo
 
     def member(self, user_id):
         status = self.status.get(user_id, "member")
@@ -117,6 +121,7 @@ class FakeSession(BaseSession):
 
     async def make_request(self, bot, method, timeout=None):
         self.calls.append(method)
+        await network(self.lag())
         error = self.fail(method) if self.fail else None
         if error:
             raise error
@@ -163,7 +168,10 @@ class FakeSession(BaseSession):
         if name == "GetChatMemberCount":
             return 42
         if name == "GetUserProfilePhotos":
-            return UserProfilePhotos(total_count=0, photos=[])
+            sizes = [PhotoSize(file_id=f"P{side}", file_unique_id=f"p{side}", width=side, height=side) for side in (160, 320, 640)]
+            return UserProfilePhotos(total_count=1, photos=[sizes]) if self.photo else UserProfilePhotos(total_count=0, photos=[])
+        if name == "GetFile":
+            return File(file_id=method.file_id, file_unique_id="f", file_path=f"photos/{method.file_id}.jpg")
         if name == "SendAudio":
             return self._message(method, audio={"file_id": "AUDIO_FILE_ID", "file_unique_id": "a", "duration": 30})
         if name == "SendPhoto" or (name == "EditMessageMedia" and not method.inline_message_id):

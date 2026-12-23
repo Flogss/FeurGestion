@@ -100,7 +100,7 @@ async def cmd_give(message: Message, command: CommandObject, bot: Bot, db: Datab
 async def on_give(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     _, name, receiver = callback.data.split(":")
     giver, target = Target.from_user(callback.from_user), await target_from_id(int(receiver), bot, db, cfg)
-    if name not in CREATIONS or target.id == giver.id:
+    if name not in CREATIONS or target.id == giver.id or on_cooldown(f"don:{giver.id}", 2):  # une rafale d'appuis ne compte qu'une fois
         await callback.answer()
         return
     if await db.bumped(giver.id, "don") >= GIFTS_PER_DAY:

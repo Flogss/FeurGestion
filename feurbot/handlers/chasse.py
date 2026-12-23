@@ -46,6 +46,11 @@ _falls: dict[int, deque] = {}  # personne -> ses derniers « quoi »
 _victims: deque[tuple[float, int]] = deque(maxlen=20)
 
 
+def _close(chat: int, hunt: Hunt) -> None:
+    if _hunts.get(chat) is hunt:  # QUOI a pu débarquer entre-temps : on ne ferme que la sienne
+        del _hunts[chat]
+
+
 async def on_text(message: Message, reading: moteur.Reading, bot: Bot, db: Database, cfg: Config) -> bool:
     """Tout message ordinaire du groupe. True si le bot y a répondu (ou compte le faire)."""
     if reading.serious:
@@ -93,7 +98,7 @@ async def _quoi(message: Message, reading: moteur.Reading, bot: Bot, db: Databas
         await react(message, "👀" if head_start else "🤡")
         await asyncio.sleep(head_start * random.uniform(0.7, 1.2))
     finally:
-        _hunts.pop(chat, None)
+        _close(chat, hunt)
     if hunt.winner is None:
         _answered[chat] = time.monotonic()
         await _answer(message, reading, total == 1, again, bot, db, cfg)
@@ -115,7 +120,7 @@ async def arrival(bot: Bot, db: Database, cfg: Config) -> None:
             if hunt.winner:
                 return
     finally:
-        _hunts.pop(chat, None)
+        _close(chat, hunt)
     await db.bump(bot.id, "feur")
     await hunt.message.reply_sticker(CREATIONS["feur"]["sticker"], disable_notification=True)
 

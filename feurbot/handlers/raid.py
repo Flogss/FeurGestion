@@ -85,12 +85,13 @@ async def on_raid(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         await callback.answer("C'est déjà réglé.", show_alert=True)
         await edit(callback, "<b>🚨 Un raid ?</b>\nRéglé.")
         return
-    await callback.answer()
     if choice == "ban":
+        await callback.answer()
         await edit(callback, f"<b>⛔️ Bannir les {len(raid['ids'])} comptes arrivés pendant l'alerte ?</b>", _keyboard(sure=True))
         return
-    await db.set_setting("raid_en_cours", None)
+    await db.set_setting("raid_en_cours", None)  # avant toute autre attente : deux ordres au même instant, un seul compte
     _arrivals.clear()
+    await callback.answer()
     word = "bannis" if choice == "sure" else "libérés"
     staff = Target.from_user(callback.from_user)
     await edit(callback, f"<b>🚨 Raid</b>\n{len(raid['ids'])} comptes {word} · {staff.mention}")

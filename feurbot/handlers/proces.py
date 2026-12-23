@@ -154,11 +154,14 @@ async def on_vote(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         if user in names:
             names.remove(user)
     _case[side].append(user)
-    await callback.answer("Noté")
-    await db.set_setting("proces_en_cours", _case)
     if len(_case["guilty"]) + len(_case["innocent"]) >= ENOUGH:
         await _verdict(bot, db, cfg)
+        await callback.answer("Noté")
         return
+    await db.set_setting("proces_en_cours", _case)
+    await callback.answer("Noté")
+    if _case.get("message") != callback.message.message_id:
+        return  # le verdict est tombé pendant qu'on répondait
     try:
         await callback.message.edit_reply_markup(reply_markup=_buttons(_case))
     except TelegramAPIError as exc:

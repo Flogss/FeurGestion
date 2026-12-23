@@ -187,6 +187,10 @@ async def test_couronne(w):
         await age(since=300)
         await games.settle_crown(w.db)
         assert await w.db.bumped(king["id"], "regne") == 15, "le règne en cours compte dans le classement"
+        await age(since=600)
+        await asyncio.gather(games.settle_crown(w.db), games._claim_crown(rival["id"], king["id"], w.db))
+        assert await holder() == rival["id"], "un classement demandé à l'instant où le duel finit ne rend pas la couronne à l'ancien"
+        assert await w.db.bumped(king["id"], "regne") == 25, "et son règne n'est compté qu'une fois"
         await age(won=games.CROWN_HOLDS + 60)
         assert await holder() is None and await w.db.get_setting("couronne") is None, "trois jours sans duel gagné : elle tombe"
 

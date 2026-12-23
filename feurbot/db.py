@@ -615,19 +615,24 @@ class Database:
         if key not in self._settings:
             async with self.conn.execute("SELECT value FROM settings WHERE key = ?", (key,)) as cur:
                 row = await cur.fetchone()
-            self._settings[key] = row["value"] if row else None
+            self._settings.setdefault(key, row["value"] if row else None)  # écrit pendant la lecture : le plus récent gagne
         raw = self._settings[key]
         # On garde le JSON en cache : chaque appel reçoit sa propre copie, modifiable sans risque
-        return json.loads(raw) if raw is not None else default
+        value = json.loads(raw) if raw is not None else None
+        return default if value is None else value  # enregistrer None, c'est revenir à la valeur par défaut
 
     async def set_setting(self, key: str, value) -> None:
-        raw = json.dumps(value, ensure_ascii=False)
-        await self.conn.execute(
-            "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, raw),
-        )
-        await self.conn.commit()
-        self._settings[key] = raw
+        # En mémoire avant toute attente : lire, modifier, écrire se fait d'un bloc, même à vingt en même temps
+        self._settings[key] = raw = json.dumps(value, ensure_ascii=False)
+        try:
+            await self.conn.execute(
+                "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, raw),
+            )
+            await self.conn.commit()
+        except Exception:
+            self._settings.pop(key, None)  # la base fait foi : relue au prochain besoin
+            raise
 
     # --- Warns ---
 
