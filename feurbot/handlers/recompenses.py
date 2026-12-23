@@ -46,12 +46,17 @@ def face(name: str) -> str:
     return emoji("feu") if name == "mega" else emoji(name)
 
 
+async def award(user_id: int, name: str, db: Database) -> bool:
+    """Donne ce personnage et ses points. True si cette personne ne l'avait pas."""
+    new = await db.catch(user_id, name)
+    await db.add_points(user_id, 3 if new else 1)
+    return new
+
+
 async def offer(user_id: int, db: Database, rare: bool = False) -> tuple[str, bool]:
     """Offre un personnage tiré au sort. Retourne (son nom, nouveau pour cette personne ou non)."""
     name = await pick(user_id, db, rare)
-    new = await db.catch(user_id, name)
-    await db.add_points(user_id, 3 if new else 1)
-    return name, new
+    return name, await award(user_id, name, db)
 
 
 def describe(name: str, new: bool) -> str:

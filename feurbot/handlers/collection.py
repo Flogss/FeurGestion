@@ -13,8 +13,8 @@ from ..filters import IsMember
 from ..progression import BADGES
 from ..targets import Target, reply_error, resolve_target, target_from_id
 from ..univers import CREATIONS, UNIVERS, duo, emoji, tag
-from ..utils import PREFIXES, edit, whisper, whisper_to
-from .recompenses import PERSOS, RARES, describe, progress
+from ..utils import PREFIXES, edit, on_cooldown, whisper, whisper_to
+from .recompenses import PERSOS, RARES, describe, offer, progress
 
 log = logging.getLogger(__name__)
 
@@ -34,8 +34,8 @@ async def album(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
     owned = await db.owned(user_id)
     kept = [name for name in ORDER if name in owned]
     if not owned:
-        text = f"{duo('Elle est où, ma collection ?', 'Nulle part. Elle commence quand tu veux.')}\n\n{HOW}"
-        return text, _buttons([("Mes succès", "col:succes")])
+        text = f"{duo('Elle est où, ma collection ?', 'Nulle part. Mais le premier est pour moi.')}\n\n{HOW}"
+        return text, _buttons([("Prendre mon premier personnage", "col:premier")], [("Mes succès", "col:succes")])
     missing = tag(UNIVERS["vide"], "⬛")
     cells = [emoji(name) if name in owned else missing for name in ORDER]
     grid = "\n".join("".join(cells[i : i + ROW]) for i in range(0, len(cells), ROW))
@@ -47,6 +47,14 @@ async def album(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
         facts.append(f"Mega FEUR ×{owned['mega']}")
     text = f"<b>Ta collection</b> · {len(kept)}/{len(PERSOS)}\n\n{grid}\n\n{' · '.join(facts)}"
     return text, _buttons([("Mes succès", "col:succes")], [("Donner un double", "col:donner")] if doubles else [])
+
+
+async def first(user_id: int, db: Database) -> str:
+    """Le premier personnage est offert, une seule fois. Retourne ce qu'il faut dire à la personne."""
+    if on_cooldown(f"premier:{user_id}", 10) or await db.owned(user_id):  # un double clic n'en donne pas deux
+        return "Tu as déjà le tien. Les autres s'attrapent."
+    name, _ = await offer(user_id, db)
+    return f"Pour toi : {CREATIONS[name]['titre']}. Plus que {len(PERSOS) - (name in PERSOS)}."
 
 
 async def badges(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
@@ -116,8 +124,11 @@ async def on_album(callback: CallbackQuery, bot: Bot, db: Database) -> None:
     if choice == "donner":
         await callback.answer("Réponds au message de quelqu'un avec /donner : tu choisiras le double.", show_alert=True)
         return
+    if choice == "premier":
+        await callback.answer(await first(callback.from_user.id, db), show_alert=True)
     view = await (badges if choice == "succes" else album)(callback.from_user.id, db)
-    await callback.answer()
+    if choice != "premier":
+        await callback.answer()
     if isinstance(message, Message) and not message.ephemeral_message_id and message.chat.type != ChatType.PRIVATE:
         await whisper_to(bot, message.chat.id, callback.from_user.id, *view)
     else:

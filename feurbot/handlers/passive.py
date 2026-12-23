@@ -13,7 +13,7 @@ from ..db import Database
 from ..filters import InManagedChat
 from ..targets import Target
 from ..utils import on_cooldown, react
-from . import chasse
+from . import chasse, evenements
 from .ia import answer_call, continue_thread, is_ai_reply, is_called
 from .notes import send_note
 from .profil import update_title
@@ -53,7 +53,8 @@ async def on_message(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     if await is_called(text, bot):
         await answer_call(message, bot, db)
         return
-    await chasse.on_text(message, text, bot, db, cfg)
+    if not await chasse.on_text(message, text, bot, db, cfg):
+        await evenements.maybe(message, text, bot, db, cfg)
 
 
 async def _presence(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
@@ -70,3 +71,4 @@ async def _presence(message: Message, bot: Bot, db: Database, cfg: Config) -> No
         await db.bump(user.id, "nuit")
     if not on_cooldown(f"present:{user.id}:{db.today()}", 86400):
         await progress(Target.from_user(user), bot, db, cfg)
+        await evenements.legend(message, bot, db)

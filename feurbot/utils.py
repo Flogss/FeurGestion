@@ -208,10 +208,15 @@ async def _delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -
 
 
 def background(work: Coroutine) -> None:
-    """Lance `work` sans l'attendre (et sans que Python l'oublie en route)."""
+    """Lance `work` sans l'attendre (et sans que Python l'oublie en route, ni ses pannes)."""
+    def done(task: asyncio.Task) -> None:
+        _background.discard(task)
+        if not task.cancelled() and task.exception():
+            log.error("Panne en arrière-plan", exc_info=task.exception())
+
     task = asyncio.create_task(work)
     _background.add(task)
-    task.add_done_callback(_background.discard)
+    task.add_done_callback(done)
 
 
 def delete_later(bot: Bot, chat_id: int, message_id: int, delay: float) -> None:

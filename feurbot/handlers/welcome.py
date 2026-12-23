@@ -3,10 +3,10 @@ import random
 import time
 from html import escape
 
-from aiogram import Bot, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject
-from aiogram.types import InlineKeyboardMarkup, Message, User
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, User
 from pydantic import ValidationError
 
 from .. import site
@@ -14,7 +14,12 @@ from ..config import Config
 from ..content import MEDIA_LABELS, extract_media, html_args, render, send_content
 from ..db import Database
 from ..filters import IsAdmin
-from ..utils import PREFIXES, expandable, shorten
+from ..targets import Target
+from ..univers import CREATIONS, duo
+from ..utils import PREFIXES, expandable, on_cooldown, shorten, whisper_to
+from .collection import first
+from .recompenses import ALBUM, progress
+from .reglages import is_on
 
 router = Router(name="welcome")
 log = logging.getLogger(__name__)
@@ -97,6 +102,54 @@ def _markup(conf: dict) -> InlineKeyboardMarkup | None:
         return None
 
 
+def _with_gift(markup: InlineKeyboardMarkup | None, user_id: int, greetings: int = 0) -> InlineKeyboardMarkup:
+    """Sous l'accueil, après les boutons du site : un personnage pour le nouveau, un salut pour les autres."""
+    rows = [row for row in markup.inline_keyboard if not any((button.callback_data or "").startswith("salut:") for button in row)] if markup else []
+    return InlineKeyboardMarkup(inline_keyboard=[*rows, [
+        InlineKeyboardButton(text="Mon premier personnage", icon_custom_emoji_id=CREATIONS["fete"]["emoji"], callback_data=f"salut:cadeau:{user_id}"),
+        InlineKeyboardButton(text=f"Saluer · {greetings}" if greetings else "Saluer", callback_data=f"salut:bonjour:{user_id}"),
+    ]])
+
+
+_greeted: dict[int, set[int]] = {}  # message d'accueil -> ceux qui ont déjà salué
+
+
+@router.callback_query(F.data.startswith("salut:"))
+async def on_greeting(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
+    _, choice, newcomer = callback.data.split(":")
+    user, message, newcomer = callback.from_user, callback.message, int(newcomer)
+    if choice == "cadeau":
+        if user.id != newcomer:
+            await callback.answer("C'est son cadeau. Toi, tu peux dire bonjour.")
+            return
+        await callback.answer(await first(user.id, db), show_alert=True)
+        rules = duo("Et je fais quoi, moi ?", "Feur. Voilà, tu connais la règle : quand quelqu'un dit « quoi », sois plus rapide que moi.")
+        await whisper_to(bot, message.chat.id, user.id, f"{rules}\n\nLe reste est dans /help, sans déranger personne.", ALBUM)
+        return
+    if user.id == newcomer:
+        await callback.answer("Te saluer toi-même ? Ça commence fort.")
+        return
+    if len(_greeted) > 50:
+        _greeted.clear()
+    people = _greeted.setdefault(message.message_id, set())
+    if user.id in people:
+        await callback.answer("Tu as déjà dit bonjour.")
+        return
+    people.add(user.id)
+    if await db.bump(user.id, "salut") <= 5:
+        await db.add_points(user.id, 1)
+    await callback.answer("Bonjour transmis")
+    if not on_cooldown(f"saluts:{message.message_id}", 3):
+        try:
+            await bot.edit_message_reply_markup(
+                chat_id=message.chat.id, message_id=message.message_id,
+                reply_markup=_with_gift(getattr(message, "reply_markup", None), newcomer, len(people)),
+            )
+        except TelegramAPIError as exc:
+            log.info("Compteur de saluts non mis à jour : %s", exc)
+    await progress(Target.from_user(user), bot, db, cfg)
+
+
 def pick_text(texts: list[str]) -> str:
     choices = [text for text in texts if text != _last_pick["text"]] or texts
     _last_pick["text"] = random.choice(choices)
@@ -108,7 +161,8 @@ async def greet(user: User, bot: Bot, db: Database, cfg: Config) -> None:
     if not conf["enabled"]:
         return
     text = await render(pick_text(conf["texts"]), user, bot, cfg)
-    sent = await send_content(bot, cfg.chat_id, text, conf["media_type"], conf["media_id"], reply_markup=_markup(conf))
+    buttons = _with_gift(_markup(conf), user.id) if await is_on(db, "accueil") else _markup(conf)
+    sent = await send_content(bot, cfg.chat_id, text, conf["media_type"], conf["media_id"], reply_markup=buttons)
     # Un seul accueil à la fois dans le chat : le nouveau remplace le précédent
     previous = await db.get_setting("last_welcome", [])
     await db.set_setting("last_welcome", [message.message_id for message in sent])

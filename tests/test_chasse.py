@@ -33,7 +33,8 @@ async def test_moteur_repliques(w):
         return moteur.answer(moteur.read(text), 15, **more)
 
     assert said("quoiiiiiii") == "Feuuuuuuuur." and said("quoi quoi quoi") == "Feur feur feur."
-    assert "FEUR" in said("TU FAIS QUOI") or "crier" in said("TU FAIS QUOI")
+    shout = said("TU FAIS QUOI")
+    assert "FEUR" in shout or "crier" in shout
     assert "Feur" in said("quoi mais pas de feur stp")
     with luck(0.1):
         assert said("n'importe quoi") == "N'importe feur." and said("avec quoi") == "Avec feur." and said("c'est quoi") == "C'est feur."

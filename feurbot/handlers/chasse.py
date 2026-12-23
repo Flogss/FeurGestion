@@ -30,10 +30,14 @@ PAID_PER_DAY = 10  # feur payés en points par jour et par personne
 RELAPSE = 600  # secondes : au-delà, un nouveau « quoi » repart de zéro
 
 
+ARRIVAL = 120  # secondes pour répondre à QUOI quand il débarque
+
+
 @dataclass
 class Hunt:
     message: Message
     winner: User | None = None
+    prize: bool = False  # QUOI en personne : un personnage à gagner
 
 
 _hunts: dict[int, Hunt] = {}  # conversation -> chasse en cours
@@ -89,13 +93,31 @@ async def _quoi(message: Message, reading: moteur.Reading, bot: Bot, db: Databas
         await react(message, "👀" if head_start else "🤡")
         await asyncio.sleep(head_start * random.uniform(0.7, 1.2))
     finally:
-        del _hunts[chat]
+        _hunts.pop(chat, None)
     if hunt.winner is None:
         _answered[chat] = time.monotonic()
         await _answer(message, reading, total == 1, again, bot, db, cfg)
         await db.bump(bot.id, "feur")
     await progress(Target.from_user(user), bot, db, cfg)
     await _epidemic(user.id, bot, db, cfg)
+
+
+async def arrival(bot: Bot, db: Database, cfg: Config) -> None:
+    """QUOI débarque sans rien dire d'autre. Le premier qui lui répond « feur » gagne un personnage ; personne : FEUR s'en charge."""
+    chat = cfg.chat_id
+    if chat in _hunts:
+        return
+    pulse.spoke()
+    hunt = _hunts[chat] = Hunt(await bot.send_sticker(chat, CREATIONS["quoi"]["sticker"], disable_notification=True), prize=True)
+    try:
+        for _ in range(ARRIVAL):
+            await asyncio.sleep(1)
+            if hunt.winner:
+                return
+    finally:
+        _hunts.pop(chat, None)
+    await db.bump(bot.id, "feur")
+    await hunt.message.reply_sticker(CREATIONS["feur"]["sticker"], disable_notification=True)
 
 
 async def _claim(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
@@ -109,7 +131,9 @@ async def _claim(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
         today = await db.bump(user.id, "feur")
         if today <= PAID_PER_DAY:
             await db.add_points(user.id, 5)
-        if await db.bumped(user.id, "feur", 3650) == 1:
+        if hunt.prize:
+            await gift(user.id, "Premier à répondre à QUOI.", bot, db, cfg)
+        elif await db.bumped(user.id, "feur", 3650) == 1:
             await whisper_to(bot, chat, user.id, f"{emoji('feur')} Tu as été plus rapide que moi. Un point pour toi.\nLe score se joue dans /top.")
         elif today <= PAID_PER_DAY and random.random() < 0.2:
             await gift(user.id, "Plus rapide que moi.", bot, db, cfg)

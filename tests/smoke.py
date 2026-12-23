@@ -1029,7 +1029,7 @@ async def test_accueil(w):
     welcome._site.update(at=float("-inf"), data=None)
     try:
         await w.join(await w.person("Internaute", messages=None))
-        assert w.public() == ["Coucou <b>Internaute</b> du site"] and w.buttons() == {"Le site": "success"}
+        assert w.public() == ["Coucou <b>Internaute</b> du site"] and w.buttons() == {"Le site": "success", "Mon premier personnage": None, "Saluer": None}
         await w.say(BOSS, "/welcome off")
         assert "site.test/admin/telegram/chat" in w.public()[0] and (await welcome.get_welcome(w.db))["enabled"]
     finally:

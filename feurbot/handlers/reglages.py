@@ -38,6 +38,7 @@ PAGES = {
         "reactions": Switch("👀 Réactions"),
         "animations": Switch("🎬 Stickers et Mega"),
         "titres": Switch("🎖 Titres"),
+        "accueil": Switch("👋 Cadeau d'accueil"),
         "sangmata": Switch("👤 Changements de nom", False),
     }),
     "jeux": ("🎮 Jeux, événements", {
