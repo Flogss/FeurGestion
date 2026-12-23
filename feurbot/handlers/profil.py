@@ -172,10 +172,10 @@ async def cmd_profil(message: Message, command: CommandObject, bot: Bot, db: Dat
 # --- /top ---
 
 
-def _keyboard(tab: str, page: int, pages: int) -> InlineKeyboardMarkup:
+async def _keyboard(tab: str, page: int, pages: int, db: Database) -> InlineKeyboardMarkup:
     tabs = [
         InlineKeyboardButton(text=label, style="danger" if key == tab else None, callback_data=f"top:{key}:1")
-        for key, (label, *_) in TABS.items()
+        for key, (label, *_) in TABS.items() if key == tab or await db.board_size(key)  # un classement vide ne se montre pas
     ]
     # Comme demandé : flèche de gauche = page suivante, flèche de droite = page précédente
     arrows = []
@@ -183,7 +183,7 @@ def _keyboard(tab: str, page: int, pages: int) -> InlineKeyboardMarkup:
         arrows.append(InlineKeyboardButton(text="‹ Suivant", callback_data=f"top:{tab}:{page + 1}"))
     if page > 1:
         arrows.append(InlineKeyboardButton(text="Précédent ›", callback_data=f"top:{tab}:{page - 1}"))
-    return InlineKeyboardMarkup(inline_keyboard=[tabs, arrows] if arrows else [tabs])
+    return InlineKeyboardMarkup(inline_keyboard=[row for row in (tabs[:3], tabs[3:], arrows) if row])
 
 
 async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | str, InlineKeyboardMarkup, tuple] | None:
@@ -194,7 +194,7 @@ async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | s
     pages = math.ceil(size / PER_PAGE)
     page = max(1, min(page, pages))
     rows = await db.board(tab, (page - 1) * PER_PAGE, PER_PAGE)
-    keyboard = _keyboard(tab, page, pages)
+    keyboard = await _keyboard(tab, page, pages, db)
     signature = ("top", tab, page, size, *((row["user_id"], row["value"], _name(row)) for row in rows))
     if signature in _sent:
         return _sent[signature], keyboard, signature

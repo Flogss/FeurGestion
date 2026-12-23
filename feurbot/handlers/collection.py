@@ -35,7 +35,7 @@ async def album(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
     kept = [name for name in ORDER if name in owned]
     if not owned:
         text = f"{duo('Elle est où, ma collection ?', 'Nulle part. Mais le premier est pour moi.')}\n\n{HOW}"
-        return text, _buttons([("Prendre mon premier personnage", "col:premier")], [("Mes succès", "col:succes")])
+        return text, _buttons([("Prendre mon premier personnage", "col:premier")], [("Mes succès", "col:succes"), ("Menu", "menu:accueil")])
     missing = tag(UNIVERS["vide"], "⬛")
     cells = [emoji(name) if name in owned else missing for name in ORDER]
     grid = "\n".join("".join(cells[i : i + ROW]) for i in range(0, len(cells), ROW))
@@ -46,7 +46,7 @@ async def album(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
     if "mega" in owned:
         facts.append(f"Mega FEUR ×{owned['mega']}")
     text = f"<b>Ta collection</b> · {len(kept)}/{len(PERSOS)}\n\n{grid}\n\n{' · '.join(facts)}"
-    return text, _buttons([("Mes succès", "col:succes")], [("Donner un double", "col:donner")] if doubles else [])
+    return text, _buttons([("Mes succès", "col:succes")], [*([("Donner un double", "col:donner")] if doubles else []), ("Menu", "menu:accueil")])
 
 
 async def first(user_id: int, db: Database) -> str:
@@ -67,7 +67,7 @@ async def badges(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]
     if close:
         lines.append("\n<b>À ta portée</b>")
         lines += [f"{emoji(b.face)} <b>{b.title}</b> — {b.how.lower()} <i>({min(stats.get(b.stat, 0), b.goal)}/{b.goal})</i>" for b in close[:5]]
-    return "\n".join(lines), _buttons([("Ma collection", "col:voir")])
+    return "\n".join(lines), _buttons([("Ma collection", "col:voir"), ("Menu", "menu:accueil")])
 
 
 @router.message(Command("collection", "persos", "album", prefix=PREFIXES, ignore_case=True), IsMember())

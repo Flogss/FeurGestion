@@ -5,6 +5,7 @@ from .db import Database
 from .handlers import (
     backup,
     collection,
+    controle,
     emojis,
     erreurs,
     evenements,
@@ -40,6 +41,7 @@ def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
         moderation.router,
         videur.router,
         reglages.router,
+        controle.router,
         info.router,
         tools.router,
         games.router,

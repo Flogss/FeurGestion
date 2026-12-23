@@ -98,7 +98,7 @@ def _home() -> tuple[str, InlineKeyboardMarkup]:
     pages = [_button(title, f"set:{page}") for page, (title, _) in PAGES.items()] + [_button("🤡 Personnages", "set:persos")]
     silence = _button("🔊 Reprendre la parole", "set:parle", False) if pulse.hushed() else _button("🔇 Silence pendant 1 h", "set:silence")
     return f"{FEUR}\n<b>Réglages</b>", InlineKeyboardMarkup(inline_keyboard=[
-        *(pages[i : i + 2] for i in range(0, len(pages), 2)), [_button("📊 Données", "don:voir"), silence],
+        *(pages[i : i + 2] for i in range(0, len(pages), 2)), [_button("📊 Données", "don:voir"), silence], [_button("Menu", "menu:accueil")],
     ])
 
 

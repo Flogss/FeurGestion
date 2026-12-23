@@ -299,6 +299,7 @@ async def test_progression(w):
 
 async def test_accueil_cadeau(w):
     """Le nouveau reçoit son premier personnage et la règle du jeu, les autres le saluent."""
+    await w.db.set_setting("welcome", {})  # un autre test a pu la couper
     newcomer, *others = [await w.person(name, messages=None) for name in ("Nouveau", "A", "B")]
     await w.join(newcomer)
     assert {"Mon premier personnage", "Saluer"} <= set(w.buttons())

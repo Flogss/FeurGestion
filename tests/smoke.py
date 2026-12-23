@@ -74,7 +74,7 @@ async def test_menu_et_commandes(w):
     handled = {
         name for router in w.dp.sub_routers for handler in router.message.handlers
         for flt in handler.filters for name in (flt.callback.commands if isinstance(flt.callback, Command) else ())
-        if router.name != "help" or handler.callback.__name__ == "cmd_help"
+        if router.name != "help" or handler.callback.__name__ in ("cmd_help", "cmd_start")
     }
     menu = {name for group in (commands.PUBLIC, commands.STAFF, commands.ADMIN) for name, _ in group}
     assert menu <= handled, f"au menu mais sans code : {menu - handled}"
@@ -98,12 +98,35 @@ async def test_aide(w):
     await w.db.add_mod(modo["id"], BOSS["id"])
     asked = await w.say(member, "/help")
     assert not w.public() and asked["message_id"] in w.deleted(), "l'aide ne regarde que celui qui la demande"
-    text = w.whispers(member)[0]
-    assert "/flocko" in text and "@feurzizibot" in text and "/ban" not in text and "{" not in text
+    assert "Tu sais faire quoi" in w.whispers(member)[0] and not {"🛡 Équipe", "⚙️ Réglages"} & set(w.buttons())
+    seen = ""
+    for page, (title, *_) in help_module.PAGES.items():
+        await w.press(member, title)
+        text = w.of("EditEphemeralMessageText")[0].text
+        assert "{" not in text and "/ban" not in text, page
+        seen += text
+        await w.press(member, "Retour")
+    written = set(re.findall(r"(?<!<)/([a-z]+)", seen)) - {"b", "i", "code"}
+    menu = {name for name, _ in commands.PUBLIC}
+    assert written <= menu, f"dans l'aide mais pas au menu : {written - menu}"
+    assert menu - written <= {"menu", "help", "ia"}, f"au menu mais pas dans l'aide : {menu - written}"
+    assert set(help_module.DETAILS) >= menu - {"menu", "help"}, "chaque commande a son explication"
+    assert "@feurzizibot" in seen
+    await w.click(member, "menu:equipe")
+    assert "/ban" not in w.of("EditMessageText")[0].text, "la page de l'équipe est pour l'équipe"
+
+    await w.say(member, "/help duel")
+    assert "signal" in w.whispers(member)[0]
+    await w.say(member, "/help n'importe quoi")
+    assert "Tu sais faire quoi" in w.whispers(member)[0]
     await w.say(modo, "/help")
-    assert "/ban" in w.whispers(modo)[0] and "/reglages" not in w.whispers(modo)[0]
+    assert "🛡 Équipe" in w.buttons() and "⚙️ Réglages" not in w.buttons()
+    await w.press(modo, "Équipe")
+    assert "/ban" in w.of("EditEphemeralMessageText")[0].text and "/reglages" not in w.of("EditEphemeralMessageText")[0].text
     await w.dm(BOSS, "/start")
-    assert "alertes" in w.whispers(BOSS)[0] and "/reglages" in w.whispers(BOSS)[1]
+    assert "alertes" in w.whispers(BOSS)[0] and "⚙️ Réglages" in w.buttons()
+    await w.press(BOSS, "Équipe")
+    assert "/reglages" in w.of("EditMessageText")[0].text
     await w.dm(member, "/start musique")
     assert "sans envoyer" in w.whispers(member)[0]
 
@@ -589,7 +612,8 @@ async def test_boutique(w):
     await w.dm(member, "/start emojis")
     assert w.of("SendMessage")[0].reply_markup.inline_keyboard[0][0].text == "FEUR"
     await w.say(member, "/help")
-    await w.press(member, "Les emojis FEUR")
+    await w.press(member, "Univers FEUR")
+    await w.press(member, "Les stickers")
     assert "Memes" in w.buttons(), "la boutique s'ouvre depuis l'aide"
 
 
@@ -790,8 +814,13 @@ async def test_top_et_profil(w):
     await w.say(member, "/topflocko")
     assert not isinstance(w.of("SendPhoto")[0].photo, str), "un score a changé : il faut redessiner"
     utils._cooldowns.clear()
-    await w.press(member, "Victimes")
-    assert w.of("AnswerCallbackQuery")[0].text and not w.of("EditMessageMedia"), "onglet vide"
+    assert "Victimes" not in w.buttons(), "un classement vide ne se montre pas"
+    await w.click(member, "top:victimes:1")
+    assert w.of("AnswerCallbackQuery")[0].text and not w.of("EditMessageMedia"), "resté affiché sur un vieux message"
+    await w.say(member, "/topflocko")
+    assert w.of("SendPhoto")
+    utils._cooldowns.clear()
+    await w.press(member, "Flocko")
     await w.press(member, "Semaine")
     assert not w.of("EditMessageMedia"), "pas plus d'une page par seconde"
 

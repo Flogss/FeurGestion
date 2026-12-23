@@ -59,6 +59,7 @@ def menu(private: bool) -> tuple[str, InlineKeyboardMarkup]:
         [family("rares"), _grid(private, "Mes favoris", "favoris", "coeur")],
         [_grid(private, "Nouveautés", "nouveautes", "fete"), _grid(private, "🔍 Chercher", "")],
         [_button("Pack d'emojis", url=UNIVERS["packs"]["persos"]), _button("Pack de stickers", url=UNIVERS["packs"]["stickers"])],
+        [_button("Menu", callback_data="menu:accueil")],
     ])
 
 

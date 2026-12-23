@@ -373,16 +373,21 @@ class Database:
         return change
 
     async def _count_activity(self, user_id: int) -> None:
-        async with self.conn.execute(
+        written = await self._add_one(
             """
             INSERT INTO activity(user_id, day, count) VALUES (?, ?, 1)
             ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1 RETURNING count
             """,
             (user_id, self.today()),
-        ) as cur:
-            written = (await cur.fetchone())["count"]
+        )
         if written <= WRITING_CAP:
             await self.add_points(user_id, 1)
+
+    async def day_activity(self) -> tuple[int, int]:
+        """(messages, personnes) depuis minuit."""
+        async with self.conn.execute("SELECT TOTAL(count) AS n, COUNT(*) AS people FROM activity WHERE day = ?", (self.today(),)) as cur:
+            row = await cur.fetchone()
+        return int(row["n"]), row["people"]
 
     async def add_points(self, user_id: int, points: int) -> None:
         """Les points font les titres et le classement de la semaine."""
@@ -407,16 +412,19 @@ class Database:
 
     # --- Compteurs ---
 
+    async def _add_one(self, query: str, params: tuple) -> int:
+        """Écrit et relit le compteur d'un seul geste : une lecture laissée ouverte empêcherait un autre message de s'enregistrer."""
+        return (await self.conn.execute_fetchall(query, params))[0]["count"]
+
     async def bump(self, user_id: int, name: str, by: int = 1) -> int:
         """Ajoute `by` au compteur `name` de cette personne et retourne son total du jour."""
-        async with self.conn.execute(
+        today = await self._add_one(
             """
             INSERT INTO compteurs(user_id, name, day, count) VALUES (?, ?, ?, ?)
             ON CONFLICT(user_id, name, day) DO UPDATE SET count = count + excluded.count RETURNING count
             """,
             (user_id, name, self.today(), by),
-        ) as cur:
-            today = (await cur.fetchone())["count"]
+        )
         await self.conn.commit()
         return today
 
@@ -441,14 +449,13 @@ class Database:
 
     async def count_use(self, name: str) -> int:
         """Note qu'une commande ou un bouton a servi, sans dire à qui. Retourne le total du jour."""
-        async with self.conn.execute(
+        today = await self._add_one(
             """
             INSERT INTO usage(day, name, count) VALUES (?, ?, 1)
             ON CONFLICT(day, name) DO UPDATE SET count = count + 1 RETURNING count
             """,
             (self.today(), name),
-        ) as cur:
-            today = (await cur.fetchone())["count"]
+        )
         await self.conn.commit()
         return today
 
@@ -713,16 +720,15 @@ class Database:
 
     async def catch(self, user_id: int, name: str) -> bool:
         """Donne un personnage. True si cette personne ne l'avait pas."""
-        async with self.conn.execute(
+        count = await self._add_one(
             """
             INSERT INTO collection(user_id, name, count, first_at) VALUES (?, ?, 1, ?)
             ON CONFLICT(user_id, name) DO UPDATE SET count = count + 1 RETURNING count
             """,
             (user_id, name, int(time.time())),
-        ) as cur:
-            new = (await cur.fetchone())["count"] == 1
+        )
         await self.conn.commit()
-        return new
+        return count == 1
 
     async def give(self, giver: int, receiver: int, name: str) -> bool:
         """Donne un double. False s'il n'en reste qu'un, ou aucun."""
