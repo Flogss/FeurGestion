@@ -1,12 +1,15 @@
-"""La base : montée de version sans rien perdre, écritures en même temps, sauvegarde et restauration."""
+"""La base (montée de version sans rien perdre, écritures en même temps, sauvegarde et restauration) et le chargement du bot."""
 
 import asyncio
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 from collections import Counter
 
 from aiogram.types import User
+from outils import ROOT
 
 from feurbot.db import WRITING_CAP, Database
 
@@ -131,3 +134,47 @@ async def test_souvenirs_en_base(w):
         assert not await db.souvenirs()
     finally:
         await db.close()
+
+
+# Dans un processus à part : ici, les autres tests ont déjà construit une partie des modèles
+LIGHT = """
+import json, sys
+import feurbot
+from aiogram import Bot, methods, types
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.methods.base import Response
+from feurbot import app
+assert feurbot.aiogram.__version__ == feurbot.CHECKED, "nouvelle version d'aiogram : vérifier le chargement allégé (feurbot/__init__.py), puis changer CHECKED"
+models = [kind for module in (types, methods) for kind in vars(module).values() if isinstance(kind, type) and hasattr(kind, "model_fields")]
+ready = sum(kind.__pydantic_complete__ for kind in models)
+assert ready < 150, f"{ready} modèles construits au démarrage : l'allègement ne marche plus"
+someone = {"id": 7, "is_bot": False, "first_name": "Ana"}
+text = {"message_id": 5, "date": 1, "chat": {"id": -1001, "type": "supergroup", "title": "g"}, "from": someone, "text": "quoi"}
+answers = {
+    "GetUpdates": [{"update_id": 1, "message": {**text, "reply_to_message": text, "entities": [{"type": "bold", "offset": 0, "length": 4}]}},
+                   {"update_id": 2, "callback_query": {"id": "1", "from": someone, "chat_instance": "x", "data": "d", "message": text}},
+                   {"update_id": 3, "message_reaction": {"chat": text["chat"], "message_id": 5, "date": 1, "user": someone, "old_reaction": [], "new_reaction": [{"type": "custom_emoji", "custom_emoji_id": "9"}]}}],
+    "SendMessage": text, "GetMe": {**someone, "is_bot": True}, "DeleteMessage": True,
+    "GetChatMember": {"status": "restricted", "user": someone, "is_member": True, "until_date": 0, **{name: False for name in types.ChatMemberRestricted.model_fields if name.startswith("can_")}},
+}
+bot, session = Bot("1:x"), AiohttpSession()
+for name, result in answers.items():
+    method = getattr(methods, name)
+    call = method.model_construct()
+    got = session.check_response(bot, call, 200, json.dumps({"ok": True, "result": result})).result
+    print(name, type(got).__name__)
+    if name == "GetUpdates":
+        assert got[0].message.reply_to_message.from_user.first_name == "Ana" and got[2].message_reaction.new_reaction[0].custom_emoji_id == "9"
+for kind in models:
+    kind.model_rebuild(raise_errors=True)
+for method in vars(methods).values():
+    if isinstance(method, type) and issubclass(method, methods.TelegramMethod) and method is not methods.TelegramMethod:
+        Response[method.__returning__].model_rebuild(raise_errors=True)
+print("tout se construit :", len(models))
+"""
+
+
+async def test_aiogram_allege(w):
+    """Le chargement allégé d'aiogram : peu de modèles au démarrage, et tous se construisent quand on en a besoin."""
+    done = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", LIGHT], cwd=ROOT.parent, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and "tout se construit" in done.stdout, done.stdout + done.stderr[-1500:]
