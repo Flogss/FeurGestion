@@ -13,6 +13,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
+    EphemeralMessageParameters,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
@@ -23,12 +24,12 @@ from ..config import Config
 from ..db import Database, full_name
 from ..filters import IsMember
 from ..moteur import give_aura
-from ..progression import CROWNED, TITLES, title_of
+from ..progression import BADGES, CROWNED, TITLES, title_of
 from ..targets import Target, reply_error, resolve_target
 from ..univers import CREATIONS
 from ..utils import PREFIXES, format_duration, on_cooldown, too_fast, whisper
 from .games import crown, settle_crown
-from .recompenses import gift, progress
+from .recompenses import PERSOS, RARES, gift, progress
 from .reglages import is_on
 
 log = logging.getLogger(__name__)
@@ -40,14 +41,14 @@ PER_PAGE = 10
 AVATAR_TTL = 24 * 3600
 AVATAR_WAIT = 2.0  # au-delà, on dessine l'initiale plutôt que d'attendre la photo
 
-# Onglets de /top : classement en base -> bouton, titre de l'image, unité, « joueurs »
+# Onglets de /top : classement en base -> bouton, titre de l'image, unité, « joueurs », personnage assis dessus
 TABS = {
-    "semaine": ("Semaine", "TOP DE LA SEMAINE", " pts", "personnes en 7 jours"),
-    "chasseurs": ("Chasseurs", "TOP CHASSEURS", "", "chasseurs de feur"),
-    "victimes": ("Victimes", "TOP VICTIMES", "", "victimes du feur"),
-    "flocko": ("Flocko", "TOP FLOCKO", " %", "joueurs"),
-    "collection": ("Collection", "TOP COLLECTION", "/40", "collectionneurs"),
-    "regne": ("Couronne", "TOP COURONNE", " min", "têtes couronnées"),
+    "semaine": ("Semaine", "TOP DE LA SEMAINE", " pts", "personnes en 7 jours", "bravo"),
+    "chasseurs": ("Chasseurs", "TOP CHASSEURS", "", "chasseurs de feur", "feur"),
+    "victimes": ("Victimes", "TOP VICTIMES", "", "victimes du feur", "quoi"),
+    "flocko": ("Flocko", "TOP FLOCKO", " %", "joueurs", "star"),
+    "collection": ("Collection", "TOP COLLECTION", "/40", "collectionneurs", "pigeon"),
+    "regne": ("Couronne", "TOP COURONNE", " min", "têtes couronnées", "legende"),
 }
 
 _tagged: dict[int, str] = {}  # titre déjà vérifié pour chacun depuis le démarrage
@@ -174,36 +175,85 @@ def _name(row) -> str:
 # --- /profil ---
 
 
+# Ce qui peut remplir les deux dernières cases : compteur, ce que c'est, personnage, et à partir de combien ça se remarque
+FEATS = (
+    ("duel", "duel gagné", "bonk", 5), ("codes", "code trouvé", "nerd", 5), ("survie", "balle évitée", "mort", 10), ("imposteur", "mensonge", "mytho", 2),
+    ("coupable", "condamnation", "juge", 2), ("memorable", "moment fort", "popcorn", 2), ("salut", "accueil", "coeur", 10), ("don", "cadeau fait", "fete", 3),
+)
+
+
+def _many(count: int, words: str) -> str:
+    """« duel gagné » → « duels gagnés ». Zéro et un restent au singulier."""
+    return " ".join(word + ("x" if word.endswith("eau") else "s") for word in words.split()) if count > 1 else words
+
+
+async def _card(target: Target, db: Database):
+    """Ce que la base sait de quelqu'un, prêt à dessiner."""
+    from ..images import Card, Tile  # Pillow n'est chargé qu'à la première image
+
+    row, record, owned = await db.get_user(target.id), await db.record(target.id), await db.owned(target.id)
+    messages, points = (row["message_count"], row["points"]) if row else (0, 0)
+    title, following = title_of(points)
+    floor = max((step for step in TITLES if step <= points), default=0)
+    flocko, week = await db.board_place("flocko", target.id), await db.board_place("semaine", target.id)
+    feats = sorted(FEATS, key=lambda feat: -record.get(feat[0], 0) / feat[3])[:2]
+    badges = [BADGES[name] for name in reversed(await db.badges(target.id)) if name in BADGES]
+    return Card(
+        name=target.name, title=title, points=f"{_number(points)} {_many(points, 'point')}",
+        progress=(points - floor) / (following - floor) if following else 1,
+        caption=f"{TITLES[following]} dans {_number(following - points)} {_many(following - points, 'point')}" if following else "Plus rien au-dessus.",
+        quoi=record["quoi"], feur=record.get("feur", 0),
+        tiles=(
+            Tile(f"{flocko[0]} %" if flocko else "—", "flocko", "legende" if flocko and flocko[0] == 100 else "star", flocko and flocko[1]),
+            *(Tile(_number(record.get(key, 0)), _many(record.get(key, 0), words), face) for key, words, face, _ in feats),
+        ),
+        days=tuple(await db.daily(target.id, 30)),
+        activity=f"{_number(messages)} {_many(messages, 'message')} en {record['jours']} {_many(record['jours'], 'jour')}" if messages else "Aucun message",
+        place=f"n° {week[1]} cette semaine" if week else "",
+        crowd=tuple(sorted((name for name in owned if name in PERSOS), key=lambda name: (name not in RARES, -owned[name]))),
+        badges=tuple(badge.face for badge in sorted(badges, key=lambda badge: not badge.rare)), goals=len(BADGES),
+        crowned=(await crown(db) or {}).get("id") == target.id,
+    )
+
+
+async def _profile(target: Target, bot: Bot, db: Database) -> tuple[bytes | str, tuple]:
+    """(image ou file_id déjà envoyé, signature)."""
+    card, avatar = await _card(target, db), (await _avatars_for(bot, [target.id]))[0]
+    signature = ("profil", target.id, card, hash(avatar))
+    if signature in _sent:
+        return _sent[signature], signature
+    from ..images import render_profile
+
+    return await asyncio.to_thread(render_profile, card, avatar), signature
+
+
 @router.message(Command("profil", "profile", "carte", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_profil(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
     target, _, error = await resolve_target(message, command.args or "", bot, db, cfg)
     if error:
         await reply_error(message, error)
         return
-    target = target or Target.from_user(message.from_user)
     if await too_fast(message, f"profil:{message.from_user.id}", 5):
         return
-    row = await db.get_user(target.id)
-    messages, points = (row["message_count"], row["points"]) if row else (0, 0)
-    title, following = title_of(points)
-    places = {tab: await db.board_place(tab, target.id) for tab in TABS}
-    signature = ("profil", target.id, target.name, messages, points, *places.values())
-    image = _sent.get(signature)
-    if image is None:
-        from ..images import Stat, render_profile  # Pillow n'est chargé qu'à la première image
+    image, signature = await _profile(target or Target.from_user(message.from_user), bot, db)
+    button = InlineKeyboardButton(text="Et la mienne ?", callback_data="profil:moi")
+    _remember(signature, await message.reply_photo(_file(image), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]])))
 
-        floor = max((step for step in TITLES if step <= points), default=0)
-        progress = (points - floor) / (following - floor) if following else 1
-        caption = f"{TITLES[following]} dans {_number(following - points)} points" if following else "Plus rien au-dessus."
-        flocko, feur, week = places["flocko"], places["victimes"], places["semaine"]
-        stats = [
-            Stat(_number(messages), "messages", week and week[1]),
-            Stat(f"{flocko[0]} %" if flocko else "—", "flocko", flocko and flocko[1]),
-            Stat(_number(feur[0]) if feur else "0", "quoi", feur and feur[1]),
-        ]
-        avatar = (await _avatars_for(bot, [target.id]))[0]
-        image = await asyncio.to_thread(render_profile, target.name, title, progress, caption, stats, avatar)
-    _remember(signature, await message.reply_photo(_file(image)))
+
+@router.callback_query(F.data == "profil:moi")
+async def on_mine(callback: CallbackQuery, bot: Bot, db: Database) -> None:
+    """Sa propre carte, sans la montrer aux autres."""
+    user = callback.from_user
+    if not callback.message or on_cooldown(f"profil:{user.id}", 5):
+        await callback.answer("Doucement, réessaie dans un instant.")
+        return
+    await callback.answer()
+    image, signature = await _profile(Target.from_user(user), bot, db)
+    alone = None if callback.message.chat.id == user.id else EphemeralMessageParameters(receiver_user_id=user.id)
+    try:
+        _remember(signature, await bot.send_photo(callback.message.chat.id, _file(image), ephemeral_message_parameters=alone))
+    except TelegramAPIError as exc:
+        log.info("Carte de %s non remise : %s", user.id, exc)
 
 
 # --- /top ---
@@ -239,7 +289,7 @@ async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | s
 
     from ..images import Player, render_board  # Pillow n'est chargé qu'à la première image
 
-    _, title, unit, people = TABS[tab]
+    _, title, unit, people, face = TABS[tab]
     best = 100 if tab == "flocko" else (await db.board(tab, 0, 1))[0]["value"]
     avatars = await _avatars_for(bot, [row["user_id"] for row in rows])
     players = [
@@ -247,7 +297,7 @@ async def _board(tab: str, page: int, bot: Bot, db: Database) -> tuple[bytes | s
         for index, (row, avatar) in enumerate(zip(rows, avatars), 1)
     ]
     subtitle = f"{size} {people}" + (f" · page {page}/{pages}" if pages > 1 else "")
-    return await asyncio.to_thread(render_board, title, subtitle, players), keyboard, signature
+    return await asyncio.to_thread(render_board, title, subtitle, players, face), keyboard, signature
 
 
 @router.message(

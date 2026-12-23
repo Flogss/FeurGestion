@@ -387,6 +387,12 @@ class Database:
         if written <= WRITING_CAP:
             await self.add_points(user_id, 1)
 
+    async def daily(self, user_id: int, days: int) -> list[int]:
+        """Messages de cette personne jour par jour, aujourd'hui en dernier."""
+        async with self.conn.execute("SELECT day, count FROM activity WHERE user_id = ? AND day >= ?", (user_id, self.today(1 - days))) as cur:
+            counts = {row["day"]: row["count"] for row in await cur.fetchall()}
+        return [counts.get(self.today(back), 0) for back in range(1 - days, 1)]
+
     async def day_activity(self) -> tuple[int, int]:
         """(messages, personnes) depuis minuit."""
         async with self.conn.execute("SELECT TOTAL(count) AS n, COUNT(*) AS people FROM activity WHERE day = ?", (self.today(),)) as cur:

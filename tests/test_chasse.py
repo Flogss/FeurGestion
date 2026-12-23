@@ -140,7 +140,7 @@ async def test_chasse_abus(w):
     assert [public for public, _ in seen] == [1, 1, 1, 0, 0, 0] and seen[3][1] == ["🥱"] and not seen[4][1], seen
     hunter, victim = await w.person("Chasseur"), None
     before = (await w.db.get_user(hunter["id"]))["points"]
-    async with head_start(w, 0.05):
+    async with head_start(w, 0.15):
         for _ in range(chasse.PAID_PER_DAY + 3):
             victim = await w.person("Victime")
             hunt = asyncio.create_task(w.feed(message=w.message(victim, "quoi")))

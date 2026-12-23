@@ -8,6 +8,7 @@ Lancer : python tests/smoke.py            (tout)
 import ast
 import asyncio
 import importlib
+import io
 import json
 import os
 import re
@@ -27,6 +28,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter, TelegramS
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputPollOption, User
 from faux_telegram import BOT_ID, CHAT, FakeSession, World, check_html
+from PIL import Image
 
 from feurbot import ai, commands, deezer, images, jokes, middlewares, premium, site, univers, utils
 from feurbot.app import build_dispatcher
@@ -753,19 +755,58 @@ async def test_top_et_profil(w):
     await w.press(member, "Semaine")
     assert not w.of("EditMessageMedia"), "pas plus d'une page par seconde"
 
-    await w.say(member, "/profil")
-    assert w.of("SendPhoto")[0].photo.data.startswith(b"\xff\xd8")
-    utils._cooldowns.clear()
     await w.say(member, "/profil @personne")
     assert w.reactions() == ["🤷"]
+
+
+async def test_carte_de_profil(w):
+    """La carte de quelqu'un dit la vérité, et la sienne se regarde sans la montrer."""
+    star, ghost = await w.person("Vedette", messages=120), await w.person("Discret", messages=None)
+    await w.db.conn.execute("DELETE FROM flocko")
+    await w.db.save_flocko(star["id"], 100, 0)
+    for name, times in (("chat", 3), ("feur", 1), ("moai", 1), ("mega", 1)):
+        for _ in range(times):
+            await w.db.catch(star["id"], name)
+    for name, count in (("duel", 7), ("salut", 1), ("feur", 12)):
+        await w.db.bump(star["id"], name, count)
+    for name in ("premier", "cent", "gachette", "succès retiré du bot"):
+        await w.db.add_badge(star["id"], name)
+    await w.db.conn.execute("INSERT INTO activity VALUES (?, ?, 40), (?, ?, 9)", (star["id"], w.db.today(-29), star["id"], w.db.today(-45)))
+    await w.db.set_setting("couronne", {"id": star["id"], "since": time.time(), "won": time.time()})
+    card = await profil._card(profil.Target.from_user(User(**star)), w.db)
+    assert (card.title, card.caption, card.quoi, card.feur) == ("Habitué", "Bavard dans 30 points", 0, 12) and card.crowned
+    assert abs(card.progress - 0.7) < 0.01 and card.crowd == ("moai", "chat", "feur"), "les rares d'abord, puis ceux qu'on a en double ; le Mega à part"
+    assert card.badges == ("danse", "bonk", "feur") and card.goals == 24, "les succès rares d'abord"
+    assert [(tile.value, tile.label, tile.rank) for tile in card.tiles] == [("100 %", "flocko", 1), ("7", "duels gagnés", None), ("1", "accueil", None)]
+    assert len(card.days) == 30 and card.days[0] == 40 and sum(card.days) == 40 and card.activity == "120 messages en 2 jours"
+
+    await w.say(star, "/profil")
+    sent = w.of("SendPhoto")[0]
+    assert sent.photo.data.startswith(b"\xff\xd8") and not sent.ephemeral_message_parameters
+    await w.press(ghost, "Et la mienne ?")
+    sent = w.of("SendPhoto")[0]
+    assert sent.ephemeral_message_parameters.receiver_user_id == ghost["id"] and sent.photo.data.startswith(b"\xff\xd8"), "lui seul la voit"
+    await w.press(ghost, "Et la mienne ?")
+    assert not w.of("SendPhoto"), "pas en rafale"
+    utils._cooldowns.clear()
+    await w.press(star, "Et la mienne ?")
+    assert isinstance(w.of("SendPhoto")[0].photo, str), "rien n'a changé : la même image repart"
+    await w.db.set_setting("couronne", None)
 
 
 async def test_images(w):
     assert images.clean_name("ᴘᴇᴛɪᴛ ᴄʜᴀᴛ 🔥") == "PETIT CHAT" and images.clean_name("𝕸𝖆𝖝") == "Max"
     assert images.clean_name("🍕🍕") == "Anonyme" and images.clean_name("Émilie\u200d") == "Émilie"
     assert images.clean_name("F\u0336l\u0336o\u0336") == "Flo" and images.clean_name("E\u0301milie") == "Émilie", "ratures et accents séparés"
-    for value in ("0", "9 999 999"):
-        images.render_profile("W" * 80, "Feur Suprême", 1, "Plus rien au-dessus.", [images.Stat(value, "messages", 1)] * 3, b"pas une image")
+    assert Image.open(images.ASSETS / "personnages.webp").size == (images.CELL * images.COLUMNS, images.CELL * -(-len(images.FACES) // images.COLUMNS))
+    for value, count, faces, crowned in (("0", 0, (), False), ("9 999 999", 9_999_999, tuple(images.FACES), True)):
+        for title in ("Fantôme", *profil.TITLES.values()):
+            shot = images.render_profile(images.Card(
+                "W" * 80, title, value, 1, "Plus rien au-dessus.", count, count, (images.Tile(value, "condamnations", "juge", 1),) * 3,
+                (count,) * 30, value, value, faces, faces, 24, crowned), b"pas une image")
+            assert Image.open(io.BytesIO(shot)).size == (images.WIDTH, images.HEIGHT), title
+    for _, title, unit, _, face in profil.TABS.values():
+        images.render_board(title, "1 personne", [images.Player(1, "W" * 80, f"9 999 999{unit}", 1)], face)
 
 
 # ---------------------------------------------------------------- IA
@@ -1238,7 +1279,8 @@ async def main() -> int:
     tests = [(name, test) for name, test in everything.items() if not wanted or any(k in name for k in wanted)][PART::PARTS]
     for name, test in tests:
         reset(w)
-        await db.count_use("événement:légende")  # déjà tirée : pas de mot doux surprise au milieu d'un autre test
+        await db.conn.execute("DELETE FROM usage")  # chaque test a sa journée : quotas intacts…
+        await db.count_use("événement:légende")  # … et légende déjà tirée, pas de mot doux surprise en plein milieu
         complaints.heard.clear()
         try:
             await test(w)

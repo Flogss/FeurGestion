@@ -54,7 +54,7 @@ PAGES = {
         "/profil — ta carte, ou celle de quelqu'un\n"
         "/top — les classements\n\n"
         "Des points se gagnent en jouant, en attrapant des personnages et en étant là. Écrire pour rien n'en rapporte pas."
-    ), (("Mes succès", "col:succes"),)),
+    ), (("Ma carte", "profil:moi"), ("Mes succès", "col:succes"))),
     "ia": ("Me parler", "nerd", (
         "<b>Me parler</b>\n\n"
         "Écris « feurbot » dans ta phrase, ou réponds à n'importe lequel de mes messages.\n"
@@ -98,7 +98,7 @@ DETAILS = {
     "donner": "Réponds à quelqu'un avec /donner et choisis un double. Cinq par jour, et tu gardes toujours ton dernier exemplaire.",
     "emojis": "Choisis une famille, touche un sticker : il part dans le chat. Les emojis animés, eux, demandent Telegram Premium.",
     "mega": "Le mot en géant. <code>/mega persos</code>, <code>/mega film</code> ou <code>/mega fixe</code> pour les autres versions.",
-    "profil": "Ta carte. En réponse à quelqu'un, ou avec @pseudo : la sienne.",
+    "profil": "Ta carte. En réponse à quelqu'un, ou avec @pseudo : la sienne. Tes personnages attrapés s'y installent, et le cadre change avec ton titre.",
     "top": "Les classements. Le premier repart de zéro chaque jour qui passe : seuls les sept derniers comptent.",
     "quoi": "Qui t'a répondu et ce qui s'est dit depuis ton dernier message, pour toi seul.",
     "souvenir": "Un message qui fait réagir plusieurs personnes entre ici et peut revenir plus tard. « Mes données » montre ce que je garde de toi, et l'efface.",
