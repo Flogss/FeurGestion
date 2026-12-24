@@ -80,14 +80,13 @@ async def progress(target: Target, bot: Bot, db: Database, cfg: Config) -> None:
         return
     await db.add_points(target.id, BADGE_POINTS * len(fresh))
     log.info("Succès de %s : %s", target.id, ", ".join(fresh))
-    lines = [f"{emoji(BADGES[name].face)} <b>{BADGES[name].title}</b> — {BADGES[name].how.lower()}" for name in fresh]
+    lines = [f"{emoji(BADGES[name].face)} <b>{BADGES[name].title}</b>" for name in fresh]
     if len(fresh) == 1 and BADGES[fresh[0]].rare:
         pulse.spoke()
         try:
-            await bot.send_message(cfg.chat_id, f"{target.mention} débloque un succès rare\n{lines[0]}")
+            await bot.send_message(cfg.chat_id, f"{target.mention} débloque {lines[0]}")
         except TelegramAPIError as exc:
             log.warning("Succès non annoncé : %s", exc)
         return
-    title = "Succès débloqué" if len(fresh) == 1 else f"{len(fresh)} succès débloqués"
     badges = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Mes succès", callback_data="col:succes")]])
-    await whisper_to(bot, cfg.chat_id, target.id, f"<b>{title}</b> · +{BADGE_POINTS * len(fresh)} points\n" + "\n".join(lines), badges)
+    await whisper_to(bot, cfg.chat_id, target.id, f"<b>Succès</b> · +{BADGE_POINTS * len(fresh)} points\n" + "\n".join(lines), badges)

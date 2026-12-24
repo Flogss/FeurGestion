@@ -75,8 +75,8 @@ async def test_verdict_et_vote_au_meme_instant(w):
     bench = w.message(BOT, "procès", message_id=proces._case["message"])
     await together(w, *(w.click(juror, "proces:guilty", bench) for juror in jury))
     assert not complaints.heard, complaints.heard[:2]
-    verdicts = [call.text for call in w.of("EditMessageText") if "voix" in (call.text or "")]
-    assert len(verdicts) == 1 and "7 voix à 0" in verdicts[0] and not proces._case, verdicts
+    verdicts = [call.text for call in w.of("EditMessageText") if "Coupable" in (call.text or "")]
+    assert len(verdicts) == 1 and "7 à 0" in verdicts[0] and not proces._case, verdicts
     assert await w.db.bumped(accused["id"], "coupable") == 1 and await w.db.get_setting("proces_en_cours") is None
 
 
@@ -206,11 +206,11 @@ async def test_droits_perdus(w):
         return w.whispers(BOSS)
 
     assert not await starts(), "tous les droits : rien à dire"
-    assert "rien ne sera effacé" in (await starts(can_delete_messages=False))[0]
-    assert "pas admin" in (await starts(can_restrict_members=False))[0]
+    assert "Supprimer des messages" in (await starts(can_delete_messages=False))[0]
+    assert "Bannir" in (await starts(can_restrict_members=False))[0]
     w.may_break = True
     w.session.fail = refuse("GetChatMember", "chat not found")
-    assert "accéder au groupe" in (await starts())[0]
+    assert "Groupe introuvable" in (await starts())[0]
 
 
 async def test_telegram_refuse_une_sanction(w):
@@ -251,7 +251,7 @@ async def test_raid_et_refus(w):
     w.session.fail = lambda method: no(method) if getattr(method, "user_id", 0) == stubborn else None
     for person in raiders:
         await w.join(person)
-    assert {call.user_id for call in w.of("RestrictChatMember")} == {person["id"] for person in raiders} and "Un raid ?" in w.whispers(BOSS)[-1]
+    assert {call.user_id for call in w.of("RestrictChatMember")} == {person["id"] for person in raiders} and "Raid ?" in w.whispers(BOSS)[-1]
     await w.press(BOSS, "Les bannir")
     await w.press(BOSS, "Oui, tous")
     await asyncio.sleep(0.05 * len(raiders) + 0.3)
@@ -285,10 +285,10 @@ async def test_statuts(w):
     user, soon = {"id": 5, "is_bot": False, "first_name": "X"}, int(time.time()) + 3600
     closed = {name: False for name in ChatMemberRestricted.model_fields if name.startswith("can_")}
     for member, expected in (
-        (ChatMemberOwner(user=user, is_anonymous=False), "Créateur"), (ChatMemberLeft(user=user), "Pas dans le groupe"),
-        (ChatMemberBanned(user=user, until_date=0), "Banni définitivement"), (ChatMemberBanned(user=user, until_date=soon), "Banni jusqu'au"),
+        (ChatMemberOwner(user=user, is_anonymous=False), "Créateur"), (ChatMemberLeft(user=user), "Parti"),
+        (ChatMemberBanned(user=user, until_date=0), "Banni"), (ChatMemberBanned(user=user, until_date=soon), "Banni jusqu'au"),
         (ChatMemberRestricted(user=user, is_member=True, until_date=soon, **closed), "Mute jusqu'au"),
-        (ChatMemberRestricted(user=user, is_member=False, until_date=0, **{**closed, "can_send_messages": True}), "Restreint définitivement (pas dans le groupe)"),
+        (ChatMemberRestricted(user=user, is_member=False, until_date=0, **{**closed, "can_send_messages": True}), "Restreint, parti"),
     ):
         assert expected in info.describe_status(member, w.cfg), (expected, info.describe_status(member, w.cfg))
 
@@ -341,6 +341,10 @@ async def test_accueil_du_site(w):
             ({"enabled": 1, "texts": ["Salut", "", None, 3], "keyboard": "abîmé"}, {"enabled": True, "texts": ["Salut", "3"], "keyboard": []}),
         ):
             assert await welcome._fetch_site() == expected, answer
+        # Les textes d'origine du site partent en version courte, avec leur emoji ; ceux que l'admin a réécrits partent tels quels
+        face, old = '<tg-emoji emoji-id="1">👋</tg-emoji>', "Toc toc ? C'est {mention} ! Entre, essuie tes pieds, et surtout ne dis jamais « quoi »."
+        answer = {"texts": [f"{face} {old}", f"👋 {old} Bisous."]}
+        assert (await welcome._fetch_site())["texts"] == [f"{face} Toc toc ? C'est {{mention}}.", f"👋 {old} Bisous."]
     finally:
         site.get_json = real
 

@@ -139,7 +139,7 @@ async def _claim(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
         if hunt.prize:
             await gift(user.id, "Premier à répondre à QUOI.", bot, db, cfg)
         elif await db.bumped(user.id, "feur", 3650) == 1:
-            await whisper_to(bot, chat, user.id, f"{emoji('feur')} Tu as été plus rapide que moi. Un point pour toi.\nLe score se joue dans /top.")
+            await whisper_to(bot, chat, user.id, f"{emoji('feur')} Plus rapide que moi. Un point.")
         elif today <= PAID_PER_DAY and random.random() < 0.2:
             await gift(user.id, "Plus rapide que moi.", bot, db, cfg)
         elif random.random() < 0.2:
@@ -163,10 +163,10 @@ async def _answer(message: Message, reading: moteur.Reading, first: bool, again:
         return
     luck = random.random() if await is_on(db, "animations") and not reading.strong else 1
     if luck < 0.01:
-        await message.reply(mega(), reply_markup=_luck("Légendaire · 1 chance sur 100", "mega"))
+        await message.reply(mega(), reply_markup=_luck("Légendaire · 1 sur 100", "mega"))
     elif luck < 0.05:
         name = random.choice([name for name in RARES if name in await allowed(db)] or RARES)
-        await message.reply_sticker(CREATIONS[name]["sticker"], reply_markup=_luck("Rare · 1 chance sur 25", "rares"))
+        await message.reply_sticker(CREATIONS[name]["sticker"], reply_markup=_luck("Rare · 1 sur 25", "rares"))
     elif luck < 0.4:
         await message.reply_sticker(CREATIONS[random.choice(ANSWERS)]["sticker"])
     elif luck < 0.5:
@@ -200,4 +200,4 @@ async def _epidemic(user_id: int, bot: Bot, db: Database, cfg: Config) -> None:
     _victims.clear()
     if await db.count_use("événement:épidémie") == 1:
         pulse.spoke()
-        await bot.send_message(cfg.chat_id, f"<b>Épidémie de « quoi »</b>\nTrois victimes en dix minutes. Restez chez vous.\n\n{crowd()}")
+        await bot.send_message(cfg.chat_id, f"<b>Épidémie de « quoi »</b>\n\n{crowd()}")

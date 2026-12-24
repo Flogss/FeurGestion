@@ -19,7 +19,7 @@ from aiogram.types import Message
 from ..config import Config
 from ..db import Database
 from ..targets import Target
-from ..utils import delete_later, drop, format_date, format_duration, group_admin_ids, is_command, said, send_log, whisper_to
+from ..utils import delete_later, drop, format_duration, group_admin_ids, is_command, said, send_log, whisper_to
 from .moderation import appeal, apply_sanction, silenced, undo_keyboard
 
 log = logging.getLogger(__name__)
@@ -143,10 +143,9 @@ async def _punish(message: Message, message_ids: list[int], kind: str, bot: Bot,
     )
     delete_later(bot, notice.chat.id, notice.message_id, min(duration, 600))  # une fois le mute fini, il ne sert plus
     if duration == LADDER[-1]:
-        await whisper_to(bot, message.chat.id, user.id, "🌊 Troisième fois aujourd'hui, donc une heure.", appeal(action_id))
+        await whisper_to(bot, message.chat.id, user.id, "🌊 Troisième fois : une heure.", appeal(action_id))
     await send_log(
         bot,
         cfg,
-        f"#FLOOD #id{user.id}\n👤 {target.label}\n🌊 {kind} · {len(message_ids)} messages effacés\n"
-        f"⏱ {format_duration(duration)} (jusqu'au {format_date(until, cfg)})",
+        f"#FLOOD {target.mention} #id{user.id} · {kind} · {len(message_ids)} messages · {format_duration(duration)}",
     )

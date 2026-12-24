@@ -65,7 +65,7 @@ async def test_lien_piege_dans_le_groupe(w):
     regular, stranger = await w.person("Habitué"), await w.person("Inconnu", messages=0)
     sent = await w.say(regular, **link("https://steamcommunlty.com/tradeoffer"))
     assert w.deleted() == {sent["message_id"]} and not w.of("RestrictChatMember") and not w.public(), "un ancien s'est peut-être fait voler son compte"
-    assert "imite Steam" in w.whispers(regular)[0] and "mot de passe" in w.whispers(regular)[0]
+    assert "imite Steam" in w.whispers(regular)[0] and "sessions" in w.whispers(regular)[0]
     assert "Lien piégé" in w.whispers(BOSS)[0] and "steamcommunlty" in w.whispers(BOSS)[0]
     await w.press(BOSS, "Mute 24 h")
     assert near(w.of("RestrictChatMember")[0].until_date, DAY)
@@ -108,9 +108,9 @@ async def test_videur_deux_cles(w):
     with brain(verdict("pub")) as judge:
         sent = await w.say(quiet, "venez découvrir mon univers, vous allez adorer")
         assert w.deleted() == {sent["message_id"]} and not w.of("RestrictChatMember"), "l'IA toute seule ne mute personne"
-        assert "attend l'avis de l'équipe" in w.whispers(quiet)[0] and "sans sanction" in w.whispers(BOSS)[0] and not w.public()
+        assert "attend l'avis de l'équipe" in w.whispers(quiet)[0] and "à toi de voir" in w.whispers(BOSS)[0] and not w.public()
         await w.press(BOSS, "C'est bon")
-        assert "tout est bon" in w.whispers(quiet)[0] and await w.db.last_action(quiet["id"], "trust")
+        assert "Tout est bon" in w.whispers(quiet)[0] and await w.db.last_action(quiet["id"], "trust")
         asked = len(judge.asked)
         await w.say(quiet, "merci, j'ai eu peur")
         await w.say(quiet, "https://mon-univers.example")
@@ -132,7 +132,7 @@ async def test_videur_indices(w):
         with brain(ai.AIError("panne")):
             for text in texts:
                 await w.say(await w.person(name, messages=0), text, entities=entities)
-        assert expected in w.whispers(BOSS)[0] and "sans avis de l'IA" in w.whispers(BOSS)[0] and not w.deleted(), name
+        assert expected in w.whispers(BOSS)[0] and "Sans ia" in w.whispers(BOSS)[0] and not w.deleted(), name
     with brain(ai.AIError("panne")):
         await w.say(await w.person("Un", messages=0), "venez tous sur mon stream ce soir à vingt heures")
         assert not w.whispers(BOSS)
@@ -173,13 +173,13 @@ async def test_videur_juge_remplacant(w):
     with brain(""):
         ai.complete = courts
         await w.say(await w.person("Vendeur", messages=0), AD)
-    assert not w.deleted() and not w.of("RestrictChatMember") and "sûr à 80 %" in w.whispers(BOSS)[0], "il accuse des innocents : il ne punit pas"
+    assert not w.deleted() and not w.of("RestrictChatMember") and "80 %" in w.whispers(BOSS)[0], "il accuse des innocents : il ne punit pas"
 
 
 async def test_compte_recent(w):
     young, old = await w.person("Tout neuf", messages=7, id=w.db._newest - 1000), await w.person("Vieux compte", messages=7)
     await w.say(young, **link("https://exemple.fr"))
-    assert w.deleted() and "10 premiers messages" in w.whispers(young)[0]
+    assert w.deleted() and "après 10 messages" in w.whispers(young)[0]
     await w.say(old, **link("https://exemple.fr"))
     assert not w.deleted()
     await w.say(BOSS, f"/info {young['id']}")
@@ -189,7 +189,7 @@ async def test_compte_recent(w):
 async def test_faux_admin(w):
     """« Je suis l'admin, écris-moi » : même nom que quelqu'un de l'équipe, à l'arrivée ou après coup."""
     def warned():
-        return any("Même nom que l'équipe" in text for text in w.whispers(BOSS))
+        return any("Faux admin" in text for text in w.whispers(BOSS))
 
     await w.join(await w.person("FLО", messages=None))
     assert warned(), "le O est une lettre russe"
@@ -220,11 +220,11 @@ async def test_signalements_ensemble(w):
     voices = [await w.person(name, messages=80) for name in ("Ana", "Bob", "Cléo")]
     bad = await w.say(stranger, "message horrible")
     await w.say(voices[0], "/report", reply_to=bad)
-    assert w.of("ForwardMessage") and "message horrible" in w.whispers(BOSS)[0]
+    assert "message horrible" in w.whispers(BOSS)[0]
     await w.say(voices[1], "/report", reply_to=bad)
     assert not w.of("ForwardMessage") and "2 signalements" in w.of("EditMessageText")[0].text and bad["message_id"] not in w.deleted(), "une carte, pas deux"
     await w.say(voices[2], "/report", reply_to=bad)
-    assert bad["message_id"] in w.deleted() and near(w.of("RestrictChatMember")[0].until_date, HOUR) and "Plusieurs membres" in w.whispers(stranger)[0]
+    assert bad["message_id"] in w.deleted() and near(w.of("RestrictChatMember")[0].until_date, HOUR) and "Message signalé" in w.whispers(stranger)[0]
     await w.press(BOSS, "Bannir")
     assert w.of("BanChatMember") and all("Merci" in w.whispers(voice)[0] for voice in voices)
 
@@ -255,9 +255,9 @@ async def test_contester(w):
     await w.press(other, "C'est une erreur")
     assert not w.whispers(BOSS), "personne ne conteste à sa place"
     await w.press(seller, "C'est une erreur")
-    assert "conteste" in w.whispers(BOSS)[0] and AD in w.whispers(BOSS)[0] and "Transmis" in w.alerts()[0]
+    assert "Contesté" in w.whispers(BOSS)[0] and AD in w.whispers(BOSS)[0] and "Transmis" in w.alerts()[0]
     await w.press(seller, "C'est une erreur")
-    assert not w.whispers(BOSS) and "déjà transmis" in w.alerts()[0]
+    assert not w.whispers(BOSS) and "Déjà transmis" in w.alerts()[0]
     await w.press(BOSS, "Refuser")
     assert "La sanction reste" in w.whispers(seller)[0] and not w.of("RestrictChatMember")
 
@@ -284,7 +284,7 @@ async def test_antiflood_se_conteste(w):
                 await w.press(BOSS, "Annuler")
                 free(w, fast)
         await w.press(fast, "C'est une erreur")
-        assert "conteste" in w.whispers(BOSS)[0] and "message 3600" in w.whispers(BOSS)[0]
+        assert "Contesté" in w.whispers(BOSS)[0] and "message 3600" in w.whispers(BOSS)[0]
     finally:
         await w.db.set_setting("antiflood", "off")
 
@@ -373,8 +373,8 @@ async def test_raid_banni(w):
     member, regular = await w.person("Membre"), await w.person("Ancien", messages=300)
     raiders = await crowd(w, raid.CROWD)
     assert sorted(held(w)) == [person["id"] for person in raiders], "les huit attendent, les premiers arrivés aussi"
-    assert all(near(call.until_date, HOUR) for call in w.of("RestrictChatMember")) and "Tu pourras écrire" in w.whispers(raiders[0])[-1]
-    assert sum("Un raid ?" in text for text in w.whispers(BOSS)) == 1 and len(w.public()) == raid.CROWD - 1, "une seule alerte, et plus un seul accueil"
+    assert all(near(call.until_date, HOUR) for call in w.of("RestrictChatMember")) and "bientôt écrire" in w.whispers(raiders[0])[-1]
+    assert sum("Raid ?" in text for text in w.whispers(BOSS)) == 1 and len(w.public()) == raid.CROWD - 1, "une seule alerte, et plus un seul accueil"
     late = (await crowd(w, 1, "Retard"))[0]
     assert held(w) == [late["id"]] and not any("Un raid ?" in text for text in w.whispers(BOSS))
     await w.join(regular)
@@ -382,7 +382,7 @@ async def test_raid_banni(w):
     await w.press(member, "Les bannir")
     assert w.alerts() and not w.of("EditMessageText")
     await w.press(BOSS, "Les bannir")
-    assert "Bannir les 9 comptes" in w.of("EditMessageText")[0].text and not w.of("BanChatMember"), "une confirmation avant"
+    assert "Bannir ces 9 comptes" in w.of("EditMessageText")[0].text and not w.of("BanChatMember"), "une confirmation avant"
     await w.press(BOSS, "Oui, tous")
     await asyncio.sleep(0.7)
     assert {call.user_id for call in w.of("BanChatMember")} == {person["id"] for person in [*raiders, late]}
@@ -402,7 +402,7 @@ async def test_raid_d_un_seul_coup(w):
     await asyncio.gather(*(w.join(person) for person in raiders))
     everyone = {person["id"] for person in raiders}
     assert set(held(w)) == everyone and set((await w.db.get_setting("raid_en_cours"))["ids"]) == everyone, "personne n'échappe à la liste"
-    assert sum("Un raid ?" in text for text in w.whispers(BOSS)) == 1, "une seule alerte"
+    assert sum("Raid ?" in text for text in w.whispers(BOSS)) == 1, "une seule alerte"
     await w.press(BOSS, "Les bannir")
     await asyncio.gather(w.press(BOSS, "Oui, tous"), w.press(modo, "Les laisser entrer"))
     await asyncio.sleep(1.3)
@@ -417,7 +417,7 @@ async def test_raid_pour_rien(w):
     await w.press(BOSS, "Les laisser entrer")
     await asyncio.sleep(0.6)
     assert {call.user_id for call in w.of("RestrictChatMember") if call.permissions.can_send_messages} == {person["id"] for person in people}
-    assert "C'est ouvert" in w.whispers(people[0])[0] and not await w.db.last_action(people[0]["id"], "trust"), "libre d'écrire, mais encore surveillé"
+    assert "Tu peux écrire" in w.whispers(people[0])[0] and not await w.db.last_action(people[0]["id"], "trust"), "libre d'écrire, mais encore surveillé"
 
 
 async def test_pas_un_raid(w):

@@ -59,7 +59,7 @@ async def arrival(user: User, bot: Bot, db: Database, cfg: Config) -> bool:
     await _hold(crowd, bot, cfg)
     await notify_staff(
         bot, cfg, db,
-        f"<b>🚨 Un raid ?</b>\n{len(crowd)} arrivées en moins d'une minute. Les nouveaux ne peuvent plus écrire pendant une heure. Les membres ne voient rien.",
+        f"<b>🚨 Raid ?</b> {len(crowd)} arrivées en une minute.\nLes nouveaux sont muets 1 h.",
         _keyboard(),
     )
     return True
@@ -72,7 +72,7 @@ async def _hold(people: list[int], bot: Bot, cfg: Config) -> None:
         except TelegramAPIError as exc:
             log.warning("Raid : %s n'a pas pu être mis en attente (%s)", user_id, exc)
             continue
-        await whisper_to(bot, cfg.chat_id, user_id, "⏳ Beaucoup de monde arrive d'un coup. Tu pourras écrire dans un moment.")
+        await whisper_to(bot, cfg.chat_id, user_id, "⏳ Trop d'arrivées d'un coup. Tu pourras bientôt écrire.")
 
 
 @router.callback_query(F.data.startswith("raid:"))
@@ -83,19 +83,19 @@ async def on_raid(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
     raid, choice = await db.get_setting("raid_en_cours") or {}, callback.data.removeprefix("raid:")
     if not raid:
         await callback.answer("C'est déjà réglé.", show_alert=True)
-        await edit(callback, "<b>🚨 Un raid ?</b>\nRéglé.")
+        await edit(callback, "<b>🚨 Raid</b> · réglé")
         return
     if choice == "ban":
         await callback.answer()
-        await edit(callback, f"<b>⛔️ Bannir les {len(raid['ids'])} comptes arrivés pendant l'alerte ?</b>", _keyboard(sure=True))
+        await edit(callback, f"<b>⛔️ Bannir ces {len(raid['ids'])} comptes ?</b>", _keyboard(sure=True))
         return
     await db.set_setting("raid_en_cours", None)  # avant toute autre attente : deux ordres au même instant, un seul compte
     _arrivals.clear()
     await callback.answer()
     word = "bannis" if choice == "sure" else "libérés"
     staff = Target.from_user(callback.from_user)
-    await edit(callback, f"<b>🚨 Raid</b>\n{len(raid['ids'])} comptes {word} · {staff.mention}")
-    await send_log(bot, cfg, f"#RAID\n{len(raid['ids'])} comptes {word}\n🛡 {staff.label}")
+    await edit(callback, f"<b>🚨 Raid</b> · {len(raid['ids'])} comptes {word} · {staff.mention}")
+    await send_log(bot, cfg, f"#RAID · {len(raid['ids'])} comptes {word} · {staff.mention}")
     background(_settle(raid["ids"], "ban" if choice == "sure" else "unmute", callback.from_user.id, bot, db, cfg))
 
 
@@ -106,7 +106,7 @@ async def _settle(people: list[int], action: str, by: int, bot: Bot, db: Databas
             if action == "ban":  # libérer n'est pas faire confiance : le videur continue de lire leurs premiers messages
                 await db.add_action("ban", user_id, by, "raid")
             else:
-                await whisper_to(bot, cfg.chat_id, user_id, "✅ C'est ouvert, tu peux écrire. Bienvenue.")
+                await whisper_to(bot, cfg.chat_id, user_id, "✅ Tu peux écrire. Bienvenue.")
         except TelegramAPIError as exc:
             log.warning("Raid : %s de %s impossible (%s)", action, user_id, exc)
         await asyncio.sleep(0.05)  # Telegram refuse les rafales

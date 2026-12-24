@@ -41,14 +41,13 @@ async def report(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
     voices = witnesses.setdefault(spot, set())
     first = not voices
     voices.add(message.from_user.id)
-    by = Target.from_user(message.from_user).label
+    by = Target.from_user(message.from_user).mention
     buttons = (("del", "mute24"), ("ban", "ok"))
     if first or not await rewrite_cards(author.id, spot, f"🔔 {len(voices)} signalements, le dernier par {by}", buttons, bot):
-        text = f"\n<blockquote>{escape(shorten(said(reply), 300))}</blockquote>" if said(reply) else ""
+        text = f"\n<blockquote>{escape(shorten(said(reply), 200))}</blockquote>" if said(reply) else "\n"
         await alert(
-            f"<b>🚨 Signalement</b> · <a href=\"{message_link(cfg.chat_id, spot)}\">voir</a>\n"
-            f"👤 {Target.from_user(author).label}{text}\n🔔 par {by}",
-            author.id, spot, buttons, bot, db, cfg, evidence=True,
+            f"<b>🚨 Signalé</b> · {Target.from_user(author).label} · <a href=\"{message_link(cfg.chat_id, spot)}\">voir</a>{text}par {by}",
+            author.id, spot, buttons, bot, db, cfg, evidence=not reply.text,
         )
     if sum((db.messages_of(voice) or 0) >= REGULAR for voice in voices) >= TOGETHER:
         await _together(reply, bot, db, cfg)
@@ -60,8 +59,8 @@ async def summon(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
     if on_cooldown(f"report:{message.from_user.id}", 60):
         return False
     await alert(
-        f"<b>🔔 On t'appelle</b> · <a href=\"{message_link(cfg.chat_id, message.message_id)}\">voir</a>\n"
-        f"👤 {Target.from_user(message.from_user).label}\n<blockquote>{escape(shorten(said(message), 300))}</blockquote>",
+        f"<b>🔔 On t'appelle</b> · {Target.from_user(message.from_user).label} · <a href=\"{message_link(cfg.chat_id, message.message_id)}\">voir</a>"
+        f"\n<blockquote>{escape(shorten(said(message), 200))}</blockquote>",
         message.from_user.id, message.message_id, (("ok",),), bot, db, cfg,
     )
     return True
@@ -69,7 +68,7 @@ async def summon(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
 
 async def _together(reply: Message, bot: Bot, db: Database, cfg: Config) -> None:
     """Trois habitués d'accord : le message part, et un auteur que personne ne connaît se tait une heure, le temps que l'équipe regarde."""
-    author, outcome = reply.from_user, "🗑 Retiré : trois habitués l'ont signalé"
+    author, outcome = reply.from_user, "🗑 Retiré : trois signalements"
     if author.id in await group_admin_ids(bot, cfg) or await db.is_mod(author.id) or on_cooldown(f"ensemble:{reply.message_id}", 86400):
         return
     await drop(reply)
@@ -81,8 +80,8 @@ async def _together(reply: Message, bot: Bot, db: Database, cfg: Config) -> None
             log.warning("Mute de %s après trois signalements impossible : %s", author.id, exc)
         else:
             action_id = await db.add_action("mute", author.id, None, "trois signalements", 3600, until, said(reply))
-            outcome += " · 🔇 1 h, en attendant ta décision"
-            await whisper_to(bot, cfg.chat_id, author.id, "🔇 Plusieurs membres ont signalé ton message. L'équipe regarde.", appeal(action_id))
+            outcome += " · 🔇 1 h"
+            await whisper_to(bot, cfg.chat_id, author.id, "🔇 Message signalé. L'équipe regarde.", appeal(action_id))
     await rewrite_cards(author.id, reply.message_id, outcome, (("ban", "mute24"), ("free", "ok")), bot)
 
 
@@ -91,7 +90,7 @@ async def cmd_report(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     if message.reply_to_message is None:
         await whisper(message, "🚨 Réponds au message à signaler.")
     elif await report(message, bot, db, cfg):
-        await whisper(message, "🚨 L'équipe est prévenue. Personne d'autre ne le sait.")
+        await whisper(message, "🚨 L'équipe est prévenue.")
     else:
         await whisper(message, "⏳ Un signalement par minute.")
 
@@ -110,7 +109,7 @@ async def cmd_purge(message: Message, bot: Bot, cfg: Config) -> None:
         except TelegramAPIError as exc:
             log.warning("Purge partielle : %s", exc)
     log.info("Purge de %s messages par %s", len(ids), message.from_user.id)
-    await send_log(bot, cfg, f"#PURGE\n🗑 {len(ids) - 1} messages\n🛡 {Target.from_user(message.from_user).label}")
+    await send_log(bot, cfg, f"#PURGE · {len(ids) - 1} messages · {Target.from_user(message.from_user).mention}")
     notice = await bot.send_message(message.chat.id, f"🗑 {len(ids) - 1} messages supprimés.")
     delete_later(bot, notice.chat.id, notice.message_id, 8)
 

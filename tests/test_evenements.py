@@ -83,7 +83,7 @@ async def test_personnage_sauvage(w):
     assert len(owners) == 1, "deux touchers en même temps : un seul gagnant"
     assert list(w.buttons()) == [f"Attrapé par {owners[0]['first_name']}"]
     await w.press(clumsy, "Attrapé par")
-    assert "Nulle part" in w.whispers(clumsy)[0], "le bouton montre à chacun sa propre collection, pour lui seul"
+    assert "Pas encore de personnage" in w.whispers(clumsy)[0], "le bouton montre à chacun sa propre collection, pour lui seul"
     task.cancel()
 
     with shorter(evenements, WILD_STAYS=0.02):
@@ -124,13 +124,13 @@ async def test_intrus(w):
         await w.press(blind, wrong)
         assert "Raté" in bubbles(w)[0]
         await w.press(blind, odd[0])
-        assert "déjà grillé" in bubbles(w)[0] and not await w.db.owned(blind["id"]), "un essai chacun"
+        assert "Un seul essai" in bubbles(w)[0] and not await w.db.owned(blind["id"]), "un essai chacun"
         await w.press(sharp, odd[0])
         assert "l'œil" in w.of("EditMessageText")[0].text and len(await w.db.owned(sharp["id"])) == 1
         await task
         assert not evenements._riddles
         await evenements.intruder(w.bot, w.db, w.cfg)
-        assert "reparti" in w.of("EditMessageText")[-1].text, "sans réponse, la solution s'affiche"
+        assert "C'était" in w.of("EditMessageText")[-1].text, "sans réponse, la solution s'affiche"
     await w.click(sharp, "intrus:0")
     assert "Trop tard" in bubbles(w)[0]
 
@@ -144,7 +144,7 @@ async def test_chaine(w):
         assert not w.public()
     assert w.reactions() == ["👀"]
     await w.say(a, "r")
-    assert "à 3" in w.public()[0] and univers.mega() in w.public()[0]
+    assert "points</b> chacun" in w.public()[0] and univers.mega() in w.public()[0]
     assert all(w.db.points_of(user) >= before + evenements.CHAIN_POINTS for user, before in points.items())
     for letters in (((a, "f"), (a, "e"), (b, "u"), (c, "r")), ((a, "f"), (b, "e"), (c, "attends"), (a, "u"), (b, "r")), ((a, "e"), (b, "u"), (c, "r"))):
         utils._cooldowns.clear()
@@ -181,10 +181,10 @@ async def test_cadeau(w):
         assert not w.public(), "un seul message dans la journée, même après un redémarrage"
         moteur.pulse.said.clear()
         await w.press(people[0], "Ouvrir")
-        assert w.alerts() and "collection" in w.alerts()[0] and len(await w.db.owned(people[0]["id"])) == 1
-        assert "1 déjà ouvert" in next(iter(w.buttons()))
+        assert w.alerts() and len(await w.db.owned(people[0]["id"])) == 1
+        assert "cadeau · 1" in next(iter(w.buttons()))
         await w.press(people[0], "Ouvrir")
-        assert "déjà ouvert" in w.alerts()[0] and sum((await w.db.owned(people[0]["id"])).values()) == 1
+        assert "Déjà ouvert" in w.alerts()[0] and sum((await w.db.owned(people[0]["id"])).values()) == 1
     with day(None):
         await w.click(people[2], "cadeau")
         assert "finie" in w.alerts()[0] and not await w.db.owned(people[2]["id"])
@@ -212,8 +212,8 @@ async def test_legende_du_jour(w):
 async def test_collection(w):
     member, other = await w.person("Collectionneur"), await w.person("Autre")
     await w.say(member, "/collection")
-    assert "Nulle part" in w.whispers(member)[0] and not w.public()
-    await w.press(member, "premier personnage")
+    assert "Pas encore de personnage" in w.whispers(member)[0] and not w.public()
+    await w.press(member, "Le prendre")
     assert "Pour toi" in w.alerts()[0] and sum((await w.db.owned(member["id"])).values()) == 1
     assert "1/40" in w.of("EditEphemeralMessageText")[-1].text or "0/40" in w.of("EditEphemeralMessageText")[-1].text
     assert "Tu as déjà" in await collection.first(member["id"], w.db), "le premier n'est offert qu'une fois"
@@ -237,7 +237,7 @@ async def test_donner(w):
     assert "Réponds à quelqu'un" in w.whispers(giver)[0]
     await w.db.catch(giver["id"], "rire")
     await w.say(giver, f"/donner {friend['id']}")
-    assert "Pas de double" in w.whispers(giver)[0], "on ne donne jamais son dernier exemplaire"
+    assert "pas de double" in w.whispers(giver)[0], "on ne donne jamais son dernier exemplaire"
     await w.say(giver, f"/donner {giver['id']}")
     assert "toi-même" in w.whispers(giver)[0]
     for _ in range(collection.GIFTS_PER_DAY + 2):
@@ -297,7 +297,7 @@ async def test_accueil_cadeau(w):
     await w.press(others[0], "Saluer")
     assert "déjà dit bonjour" in bubbles(w)[0] and await w.db.bumped(others[0]["id"], "salut") == 1
     await w.press(newcomer, "Mon premier personnage")
-    assert "Pour toi" in w.alerts()[0] and "plus rapide que moi" in w.whispers(newcomer)[0] and not w.public()
+    assert "Pour toi" in w.alerts()[0] and "avant moi" in w.whispers(newcomer)[0] and not w.public()
     await w.press(newcomer, "Mon premier personnage")
     assert "déjà le tien" in w.alerts()[0]
     await w.db.set_setting("accueil", False)

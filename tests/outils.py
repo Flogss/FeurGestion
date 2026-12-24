@@ -35,6 +35,8 @@ def reset(w):
                   moteur.pulse.heard, moteur.pulse.said, erreurs.recent):
         state.clear()
     moteur.pulse.quiet_until = float("-inf")
+    evenements.PRESENT_HOUR = 24  # lancés un jour de fête, les tests n'attendent pas de cadeau
+    moteur.set_house([])
     utils._admin_cache.update(ids=frozenset(), at=float("-inf"))
     utils._own_reactions["allowed"] = True
     w.session.fail, w.session.own_reactions, w.may_break, w.session.lag = None, False, False, lambda: 0

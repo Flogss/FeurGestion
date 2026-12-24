@@ -51,7 +51,7 @@ def menu(private: bool) -> tuple[str, InlineKeyboardMarkup]:
         faces = [name for name in item["noms"] if CREATIONS[name]["emoji"] and (key == "rares" or name not in seen)][:SHOWN]
         seen.update(faces)
         rows.append("".join(emoji(name) for name in faces))
-    text = f"{FEUR}\n\n" + "\n".join(rows) + "\n\n<i>Choisis une famille, touche un sticker : il part.</i>"
+    text = f"{FEUR}\n\n" + "\n".join(rows)
     return text, InlineKeyboardMarkup(inline_keyboard=[
         [family("feur", style="danger")],
         [family("memes"), family("reactions")],
@@ -64,7 +64,7 @@ def menu(private: bool) -> tuple[str, InlineKeyboardMarkup]:
 
 
 def mega_menu(private: bool) -> tuple[str, InlineKeyboardMarkup]:
-    return f"<b>MEGA FEUR</b>\n\n{mega()}\n\n<i>Un bouton, et il part dans le chat.</i>", InlineKeyboardMarkup(inline_keyboard=[
+    return f"<b>MEGA FEUR</b>\n\n{mega()}", InlineKeyboardMarkup(inline_keyboard=[
         [_button("Animé", "feu", callback_data="emo:anime", style="danger"), _button("Immobile", "moai", callback_data="emo:fixe")],
         [_button("Avec les persos", "fete", callback_data="emo:persos"), _button("Le film", "popcorn", callback_data="emo:film")],
         [_grid(private, "En sticker", "mega", "feur"), _button("Le pack", url=UNIVERS["packs"]["mega"])],
@@ -127,13 +127,13 @@ async def _wanted(text: str, user_id: int, db: Database) -> tuple[list[str], str
         if favorites:
             return favorites, None
         popular = [name for name in await db.favorite_stickers(None) if name in CREATIONS]
-        return popular or list(CREATIONS), "Pas encore de favoris : voici ceux des autres"
+        return popular or list(CREATIONS), "Les favoris du groupe"
     if text.startswith("nouv"):
         return LATEST, None
     if not text:
         return [*favorites[:SHOWN], *CREATIONS], None
     names = find(text)
-    return (names, None) if names else (list(CREATIONS), f"Rien pour « {text[:30]} » : voici tout le reste")
+    return (names, None) if names else (list(CREATIONS), f"Rien pour « {text[:30]} »")
 
 
 @router.inline_query(F.query.startswith("."))

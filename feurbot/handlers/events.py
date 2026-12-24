@@ -12,7 +12,7 @@ from ..config import Config
 from ..db import Database, full_name
 from ..filters import InManagedChat
 from ..targets import Target, target_from_id
-from ..utils import drop, forget_admins, format_date, format_duration, group_admin_ids, in_chat, send_log
+from ..utils import drop, forget_admins, format_duration, group_admin_ids, in_chat, send_log
 from . import raid, videur
 from .welcome import greet
 
@@ -115,11 +115,10 @@ async def on_member_update(event: ChatMemberUpdated, bot: Bot, db: Database, cfg
     if action == "leave":
         return
     # Sanction faite à la main par un admin (pas via le bot) : on la note aussi
-    lines = [f"#{action.upper()} #id{user.id} <i>(à la main)</i>", f"👤 {Target.from_user(user).label}"]
+    parts = [f"#{action.upper()} {Target.from_user(user).mention} #id{user.id}", "à la main"]
     if action in ("ban", "mute"):
-        lines.append(f"⏱ {format_duration(duration)}" + (f" (jusqu'au {format_date(until, cfg)})" if until else ""))
-    lines.append(f"🛡 {Target.from_user(actor).label}")
-    await send_log(bot, cfg, "\n".join(lines))
+        parts.append(format_duration(duration))
+    await send_log(bot, cfg, " · ".join([*parts, Target.from_user(actor).mention]))
 
 
 @router.my_chat_member(InManagedChat())
@@ -128,11 +127,11 @@ async def on_bot_status(event: ChatMemberUpdated, bot: Bot, cfg: Config) -> None
     if new.status == ChatMemberStatus.ADMINISTRATOR:
         text = "✅ Je suis admin du groupe."
         if not new.can_restrict_members:
-            text += "\n⚠️ Il me manque le droit « Bannir des utilisateurs » : ban/mute impossibles."
+            text += "\n⚠️ Il me manque le droit « Bannir des utilisateurs »."
         if not new.can_delete_messages:
-            text += "\n⚠️ Il me manque le droit « Supprimer des messages » : rien ne sera effacé au mute."
+            text += "\n⚠️ Il me manque le droit « Supprimer des messages »."
     elif in_chat(new):
-        text = "⚠️ Je ne suis plus admin du groupe : ban/mute impossibles et je ne vois plus les commandes."
+        text = "⚠️ Je ne suis plus admin du groupe."
     else:
         text = "❌ J'ai été retiré du groupe."
     log.info("Statut du bot dans le groupe : %s", new.status)
@@ -145,19 +144,14 @@ async def check_bot_rights(bot: Bot, cfg: Config) -> None:
         member = await bot.get_chat_member(cfg.chat_id, bot.id)
     except TelegramAPIError as exc:
         log.error("Groupe %s inaccessible : %s", cfg.chat_id, exc)
-        await send_log(bot, cfg, f"❌ Je n'arrive pas à accéder au groupe <code>{cfg.chat_id}</code> : {escape(exc.message)}")
+        await send_log(bot, cfg, f"❌ Groupe introuvable : {escape(exc.message)}")
         return
     if member.status == ChatMemberStatus.ADMINISTRATOR and member.can_restrict_members:
         if member.can_delete_messages:
             log.info("Droits OK dans le groupe %s", cfg.chat_id)
         else:
             log.warning("Le bot n'a pas le droit de supprimer des messages")
-            await send_log(bot, cfg, "⚠️ Il me manque le droit « Supprimer des messages » : rien ne sera effacé au mute.")
+            await send_log(bot, cfg, "⚠️ Il me manque le droit « Supprimer des messages ».")
         return
     log.warning("Le bot n'est pas admin avec le droit de bannir (statut : %s)", member.status)
-    await send_log(
-        bot,
-        cfg,
-        "⚠️ Je ne suis pas admin du groupe avec le droit « Bannir des utilisateurs ».\n"
-        "Tant que ce n'est pas fait, je ne peux sanctionner personne.",
-    )
+    await send_log(bot, cfg, "⚠️ Il me manque le droit « Bannir des utilisateurs ».")

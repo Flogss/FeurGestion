@@ -79,7 +79,7 @@ def _is_backup(path: str) -> bool:
 async def cmd_restore(message: Message, bot: Bot, db: Database) -> None:
     document = message.reply_to_message.document if message.reply_to_message else None
     if document is None or not (document.file_name or "").endswith(".db"):
-        await message.reply("Usage : réponds à un fichier de sauvegarde avec <code>/restore</code>")
+        await message.reply("Réponds au fichier avec <code>/restore</code>")
         return
 
     folder = os.path.dirname(db.path) or "."

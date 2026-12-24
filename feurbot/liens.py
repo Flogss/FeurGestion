@@ -127,27 +127,27 @@ def _why(url: str, shown: str | None) -> str | None:
         return None
     site = _site(host)
     if site in GRABBERS or site.split(".")[0] in ("grabify", "iplogger"):
-        return "il sert à récupérer l'adresse IP de ceux qui cliquent"
+        return "il récupère ton adresse IP"
     try:
         if not ipaddress.ip_address(host).is_private:
-            return "il mène à une adresse IP, pas à un vrai site"
+            return "il mène à une adresse IP"
         return None
     except ValueError:
         pass
     pretended = urlsplit(url if "://" in url else f"http://{url}").username
     if pretended and "." in pretended:
-        return f"il fait semblant d'aller sur {pretended}, mais mène à {host}"
+        return f"il mène en fait à {host}"
     brand = _imitates(host)
     if brand:
         return f"il imite {brand.capitalize()}"
     if any("a" <= ch <= "z" for ch in host) and any(ch.isalpha() and ord(ch) in _TWINS for ch in host):
-        return "des lettres étrangères se cachent dans l'adresse"
+        return "son adresse est truquée"
     seen = LINK_RE.search(shown) if shown else None
     displayed = _host(seen.group(0)) if seen else ""
     if displayed and (seen.group(0) == shown.strip() or _site(displayed) in OFFICIAL):
         names = [ALIASES.get(name, name) for name in (_site(displayed).split(".")[0], site.split(".")[0])]
         if names[0] != names[1] and OFFICIAL.get(_site(displayed), 0) != OFFICIAL.get(site, 1):
-            return f"il affiche {displayed}, mais mène à {host}"
+            return f"il mène en fait à {host}"
     return None
 
 

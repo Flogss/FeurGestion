@@ -93,7 +93,7 @@ async def test_menu_et_commandes(w):
     public, team = menus["BotCommandScopeDefault"], menus[f"BotCommandScopeChatMember{modo['id']}"]
     everything = menus[f"BotCommandScopeChatMember{BOSS['id']}"]
     assert "ban" not in public and "ban" in team and "reglages" not in team and "reglages" in everything
-    assert public["help"] is True and public["flocko"] is None, "seules les réponses privées ont une commande invisible"
+    assert public["menu"] is True and public["flocko"] is None, "seules les réponses privées ont une commande invisible"
 
 
 async def test_aide(w):
@@ -101,7 +101,7 @@ async def test_aide(w):
     await w.db.add_mod(modo["id"], BOSS["id"])
     asked = await w.say(member, "/help")
     assert not w.public() and asked["message_id"] in w.deleted(), "l'aide ne regarde que celui qui la demande"
-    assert "Tu sais faire quoi" in w.whispers(member)[0] and not {"🛡 Équipe", "⚙️ Réglages"} & set(w.buttons())
+    assert w.whispers(member) == [univers.FEUR] and not {"🛡 Équipe", "⚙️ Réglages"} & set(w.buttons())
     seen = ""
     for page, (title, *_) in help_module.PAGES.items():
         await w.press(member, title)
@@ -112,16 +112,13 @@ async def test_aide(w):
     written = set(re.findall(r"(?<!<)/([a-z]+)", seen)) - {"b", "i"}
     menu = {name for name, _ in commands.PUBLIC}
     assert written <= menu, f"dans l'aide mais pas au menu : {written - menu}"
-    assert menu - written <= {"menu", "help", "ia"}, f"au menu mais pas dans l'aide : {menu - written}"
-    assert set(help_module.DETAILS) >= menu - {"menu", "help"}, "chaque commande a son explication"
+    assert menu - written <= {"menu", "ia"}, f"au menu mais pas dans l'aide : {menu - written}"
     assert "@feurzizibot" in seen
     await w.click(member, "menu:equipe")
     assert "/ban" not in w.of("EditMessageText")[0].text, "la page de l'équipe est pour l'équipe"
 
     await w.say(member, "/help duel")
-    assert "mot FEU" in w.whispers(member)[0]
-    await w.say(member, "/help n'importe quoi")
-    assert "Tu sais faire quoi" in w.whispers(member)[0]
+    assert w.whispers(member) == [univers.FEUR]
     await w.say(modo, "/help")
     assert "🛡 Équipe" in w.buttons() and "⚙️ Réglages" not in w.buttons()
     await w.press(modo, "Équipe")
@@ -131,7 +128,7 @@ async def test_aide(w):
     await w.press(BOSS, "Équipe")
     assert "/reglages" in w.of("EditMessageText")[0].text
     await w.dm(member, "/start musique")
-    assert "sans envoyer" in w.whispers(member)[0]
+    assert "puis touche une musique" in w.whispers(member)[0]
 
 
 async def test_prive_reserve_aux_membres(w):
@@ -199,14 +196,14 @@ async def test_ban_par_pseudo(w):
     ban = w.of("BanChatMember")[0]
     assert ban.user_id == victim["id"] and near(ban.until_date, HOUR)
     assert "Ban" in w.public()[0] and "pub en masse" in w.public()[0] and "1h" in w.public()[0]
-    assert w.whispers(BOSS)[0].startswith(f"#BAN #id{victim['id']}"), "pas de log"
+    assert w.whispers(BOSS)[0].startswith("#BAN") and f"#id{victim['id']} · 1h · pub en masse" in w.whispers(BOSS)[0], "pas de log"
     assert w.deleted() == {command["message_id"]} and list(w.buttons()) == ["🆓 Annuler"]
 
     await w.press(member, "Annuler")
     assert w.alerts() and not w.of("UnbanChatMember"), "un membre a annulé"
     await w.press(BOSS, "Annuler")
     assert w.of("UnbanChatMember") and "Déban" in w.of("EditMessageText")[0].text and not w.buttons()
-    assert "annulation du ban" in (await w.db.last_action(victim["id"], "unban"))["reason"]
+    assert "annulation" in (await w.db.last_action(victim["id"], "unban"))["reason"]
 
 
 async def test_mute_en_reponse(w):
@@ -350,8 +347,8 @@ async def test_fiche_et_gestes(w):
     assert not w.whispers(member), "un membre a lu une fiche"
     await w.say(BOSS, "/info @fichee")
     card = w.whispers(BOSS)[0]
-    assert not w.public() and "@fichee2 — actuel" in card and "@fichee — du" in card and "Victime — du" in card, card
-    assert card.count("\n", 0, card.index("<blockquote")) == 4 and "<b>52</b> messages" in card
+    assert not w.public() and "@fichee2 · " in card and "@fichee (" in card and "Victime (" in card, card
+    assert card.count("\n", 0, card.index("<blockquote")) <= 3 and "💬 52" in card
     await w.press(member, "Mute 24 h")
     assert w.alerts() and not w.of("RestrictChatMember"), "un membre a utilisé la fiche"
     await w.press(BOSS, "Mute 24 h")
@@ -367,7 +364,7 @@ async def test_fiche_et_gestes(w):
     await w.say(BOSS, "/info @flo")
     assert not w.buttons(), "pas de boutons de sanction sur l'équipe"
     await w.say(BOSS, "/logs")
-    assert "Dernières sanctions" in w.whispers(BOSS)[0] and not w.public()
+    assert "Sanctions" in w.whispers(BOSS)[0] and not w.public()
 
 
 async def test_signalement(w):
@@ -377,16 +374,16 @@ async def test_signalement(w):
     await w.say(member, "/report")
     assert "Réponds au message" in w.whispers(member)[0]
     command = await w.say(member, "/report", reply_to=bad)
-    assert {c.chat_id for c in w.of("ForwardMessage")} >= {BOSS["id"], modo["id"]}
-    assert "Signalement" in w.whispers(BOSS)[0] and "Témoin" in w.whispers(BOSS)[0] and not w.public()
+    assert "Signalé" in w.whispers(BOSS)[0] and "message horrible" in w.whispers(BOSS)[0] and "par <a" in w.whispers(modo)[0] and not w.public()
+    assert not w.of("ForwardMessage"), "la carte cite déjà le message"
     assert command["message_id"] in w.deleted() and "prévenue" in w.whispers(member)[0]
     await w.say(member, "/report", reply_to=bad)
-    assert not w.of("ForwardMessage"), "un signalement par minute"
+    assert not w.whispers(BOSS), "un signalement par minute"
     await w.press(modo, "Supprimer")
     assert w.deleted() == {bad["message_id"]}
     utils._cooldowns.clear()
     await w.say(member, "@admin regardez ça", reply_to=bad)
-    assert w.of("ForwardMessage") and w.reactions() == ["🫡"] and not w.deleted()
+    assert w.whispers(BOSS) and w.reactions() == ["🫡"] and not w.deleted()
     await w.press(BOSS, "Bannir")
     assert w.of("BanChatMember")[0].user_id == troll["id"] and "Ban" in w.of("EditMessageText")[0].text
 
@@ -483,7 +480,7 @@ async def test_videur_regles_simples(w):
     )
     for trap in traps:
         message = await w.say(newcomer, **trap)
-        assert message["message_id"] in w.deleted() and "5 premiers messages" in w.whispers(newcomer)[0], trap
+        assert message["message_id"] in w.deleted() and "après 5 messages" in w.whispers(newcomer)[0], trap
         assert not w.of("RestrictChatMember") and not w.public(), "une explication, pas de sanction"
     assert w.db.messages_of(newcomer["id"]) == 0, "un message retiré ne compte pas : cinq pubs ne font pas un habitué"
     assert not [row for row in await w.db.chat_lines() if row["user_id"] == newcomer["id"]]
@@ -533,9 +530,9 @@ async def test_videur_ia(w):
     with brain(verdict("vente")) as judge:
         await _burst(w, seller, ["weed livraison dispo en mp", "livraison rapide", "0", "/flocko"])
         assert len(w.of("RestrictChatMember")) == 1 and near(w.of("RestrictChatMember")[0].until_date, DAY)
-        cards = [text for text in w.whispers(BOSS) if "Videur" in text]
-        assert len(cards) == 1 and "vente" in cards[0] and "weed livraison" in cards[0], "une seule alerte par rafale"
-        assert any("Videur" in text for text in w.whispers(modo)) and "L'équipe vérifie" in w.whispers(seller)[0] and not w.public()
+        cards = [text for text in w.whispers(BOSS) if "🕵️" in text]
+        assert len(cards) == 1 and "Vente" in cards[0] and "weed livraison" in cards[0], "une seule alerte par rafale"
+        assert any("🕵️" in text for text in w.whispers(modo)) and "L'équipe vérifie" in w.whispers(seller)[0] and not w.public()
         assert w.db.messages_of(seller["id"]) == 0
         await w.press(modo, "Libérer")
         assert w.of("RestrictChatMember")[0].permissions.can_send_messages
@@ -642,7 +639,7 @@ async def test_grille(w):
     names, hint = await grid(member, ".zzz")
     assert names == everything and "Rien pour" in hint
     names, hint = await grid(member, ".favoris")
-    assert names and "Pas encore" in hint
+    assert names and "du groupe" in hint
     for name in ("moai", "pigeon", "moai", "inconnu"):
         await sent(member, name)
     await sent(other, "rire")
@@ -853,14 +850,14 @@ async def test_ia_budget(w):
         for _ in range(8):
             utils._cooldowns.clear()
             await w.say(glutton, "/ia encore")
-        assert len(ask.asked) == 5 and "À demain" in w.whispers(glutton)[0]
+        assert len(ask.asked) == 5 and "Assez parlé" in w.whispers(glutton)[0]
         utils._cooldowns.clear()
         await w.say(other, "/ia et moi ?")
         assert w.public(), "les autres peuvent encore"
         await w.db.conn.execute("UPDATE usage SET count = ? WHERE name = 'ia'", (ai.PER_DAY,))
         utils._cooldowns.clear()
         await w.say(other, "/ia et là ?")
-        assert not w.public() and "vidé" in w.whispers(other)[0], "le reste du quota est gardé pour le résumé"
+        assert not w.public() and "Plus de batterie" in w.whispers(other)[0], "le reste du quota est gardé pour le résumé"
     await w.db.conn.execute("DELETE FROM usage")
     await w.db.set_setting("ia_quota", 15)
 
@@ -910,10 +907,10 @@ async def test_quoi_de_neuf(w):
         for i in range(6):
             await w.say(talker, f"nouvelle {i}")
         await w.say(absent, "/quoi")
-        assert "raté 6 messages" in w.whispers(absent)[0] and "tout le monde a tort" in w.whispers(absent)[0] and not w.public()
+        assert "6 messages ratés" in w.whispers(absent)[0] and "tout le monde a tort" in w.whispers(absent)[0] and not w.public()
         assert "je reviens" not in ask.asked[-1][-1]["content"], "seulement depuis son dernier message"
         await w.dm(absent, "/quoi")
-        assert "raté 6 messages" in w.whispers(absent)[0], "marche aussi en privé pour un membre"
+        assert "6 messages ratés" in w.whispers(absent)[0], "marche aussi en privé pour un membre"
         await w.say(talker, "toi tu exagères <b>", reply_to=w.message(absent, "je reviens"))
         await w.say(absent, "/quoi")
         text = w.whispers(absent)[0]
@@ -921,11 +918,11 @@ async def test_quoi_de_neuf(w):
         await w.db.set_setting("quoi_ia", False)
         asked = len(ask.asked)
         await w.say(absent, "/quoi")
-        assert "Ont parlé : Pipelette" in w.whispers(absent)[0] and len(ask.asked) == asked, "résumé coupé : les faits restent"
+        assert w.whispers(absent)[0].endswith("Pipelette") and len(ask.asked) == asked, "résumé coupé : les faits restent"
         await w.db.set_setting("quoi_ia", True)
     with brain(ai.AIError("panne")):
         await w.say(absent, "/quoi")
-        assert "Ont parlé : Pipelette" in w.whispers(absent)[0] and "t'a répondu" in w.whispers(absent)[0]
+        assert w.whispers(absent)[0].endswith("Pipelette") and "t'a répondu" in w.whispers(absent)[0]
 
 
 async def test_resume(w):
@@ -951,7 +948,7 @@ async def test_resume(w):
         for i in range(12):
             await w.say(member, f"encore des pâtes {i}")
         await w.say(BOSS, "/resume")
-        assert "Record battu : <b>12 messages</b>" in w.public()[0], "le jour où le record tombe, et ce jour-là seulement"
+        assert "Record : <b>12 messages</b>" in w.public()[0], "le jour où le record tombe, et ce jour-là seulement"
     assert await w.db.chat_lines(), "gardés 48 h, pour /quoi"
     await w.db.conn.execute("UPDATE chat_log SET at = at - ?", (49 * HOUR,))
     await w.db.forget_old_lines()
@@ -1251,6 +1248,31 @@ async def test_aucun_emoji_ordinaire(w):
     # Réactions (le groupe décide lesquelles existent), rires reconnus dans les messages des membres, et repli de la case vide
     fine = {("passive.py", "🫡"), ("passive.py", "🤗"), ("univers.py", "⬛"), ("collection.py", "⬛"), ("enigme.py", "⬛"), ("chasse.py", "🥱"), *(("moteur.py", char) for char in "😂🤣👏😴🍾🤯🥱🤓🤷🤨🌭😘")}
     assert missing <= fine, missing - fine
+
+
+async def test_textes_courts(w):
+    """Règle de la maison : aucune phrase du bot ne dépasse 70 signes, aucun écran neuf lignes."""
+    orders = {"PERSONA", "POLICY", "CLASH", "MISSED", "SCRIPT", "LEARN", "DEBATE", "SYSTEM", "NOTES"}  # lues par l'IA, jamais montrées
+    too_long = []
+    for path in (p for p in Path("feurbot").rglob("*.py") if p.name not in ("db.py", "liens.py")):
+        nodes, hidden = list(ast.walk(ast.parse(path.read_text()))), set()
+        for node in nodes:
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body and isinstance(node.body[0], ast.Expr):
+                hidden.add(id(node.body[0].value))
+            elif isinstance(node, ast.JoinedStr):
+                hidden |= {id(part) for part in node.values}
+            elif (isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) in orders
+                  or isinstance(node, ast.Call) and ast.unparse(node.func).startswith(("log.", "re.", "parts.", "material."))):
+                hidden |= {id(part) for part in ast.walk(node)}
+        for node in nodes:
+            parts = node.values if isinstance(node, ast.JoinedStr) else [node]
+            if id(node) in hidden or not isinstance(node, (ast.JoinedStr, ast.Constant)):
+                continue
+            text = "".join(str(part.value) if isinstance(part, ast.Constant) else "Bidule" for part in parts)
+            lines = re.sub(r"<[^>]+>", "", text).split("\n")
+            if (len(lines) > 9 or max(map(len, lines)) > 70) and "(?:" not in text:
+                too_long.append(f"{path.name}:{node.lineno} {text[:90]}")
+    assert not too_long, "\n".join(too_long)
 
 
 # ---------------------------------------------------------------- Lancement

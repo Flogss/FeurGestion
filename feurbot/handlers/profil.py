@@ -61,14 +61,14 @@ _sent: dict[tuple, str] = {}  # image déjà envoyée pour un contenu donné : o
 
 # Les tirages qui méritent plus qu'un nombre : (visage du sticker ou rien, phrase)
 SPECIAL = {
-    0: ("vent", "Zéro. Même le hasard ne veut pas de toi."),
+    0: ("vent", "Zéro. Même le hasard dit non."),
     1: (None, "Un. C'est peu, mais c'est honnête."),
     42: (None, "La réponse à tout. Sauf à « quoi »."),
     50: (None, "Pile au milieu. Quel courage."),
     67: (None, "Six. Seven."),
     69: (None, "Nice."),
     99: ("chargement", "Ça bloque à 99 depuis 2019."),
-    100: ("legende", "Le maximum. Prends une capture, ça n'arrivera plus."),
+    100: ("legende", "Le maximum. Prends une capture."),
 }
 
 
@@ -89,7 +89,7 @@ async def cmd_flocko(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     face, phrase = SPECIAL.get(value, (None, None))
     twin = None if phrase else await db.same_flocko(user.id, value)
     if twin:
-        phrase = f"Comme {escape(twin)} aujourd'hui. Vous êtes liés, maintenant."
+        phrase = f"Comme {escape(twin)} aujourd'hui."
     await message.reply(f"🎯 <b>{value} %</b>{note}" + (f"\n{phrase}" if phrase else ""))
     if face and await is_on(db, "animations"):
         await message.answer_sticker(CREATIONS[face]["sticker"])

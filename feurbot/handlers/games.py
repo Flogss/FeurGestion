@@ -84,7 +84,7 @@ async def cmd_roulette(message: Message, bot: Bot, db: Database, cfg: Config) ->
     if dead:
         _barrel.clear()
         await db.set_setting("roulette", {"serie": 0, "record": max(streak["record"], streak["serie"])})
-        record = f"\nRecord du groupe : <b>{streak['serie']} clics</b> de suite." if streak["serie"] > max(streak["record"], 7) else ""
+        record = f"\nRecord : <b>{streak['serie']} clics</b>." if streak["serie"] > max(streak["record"], 7) else ""
         if await _game_mute(player.id, "roulette", bot, db, cfg):
             await message.reply(f"💥 {draw('pan', ROULETTE_DEAD).format(mention=player.mention)}{record}")
         else:
@@ -94,12 +94,12 @@ async def cmd_roulette(message: Message, bot: Bot, db: Database, cfg: Config) ->
     await db.bump(player.id, "survie")
     left = len(_barrel)
     if left < 2:
-        after = "Il ne restait que la balle. Barillet rechargé."
+        after = "Barillet rechargé."
     else:
-        after = f"Coup suivant : 1 chance sur {left}" + (", et un personnage si tu survis" if left <= 3 else "")
-    await message.reply(f"🔫 {draw('clic', ROULETTE_SAFE)}\n<i>{after}</i>")
+        after = f"Prochain : 1 chance sur {left}"
+    await message.reply(f"🔫 {draw('clic', ROULETTE_SAFE)} <i>{after}</i>")
     if risk <= 3 and await db.bump(player.id, "roulette payée") == 1:
-        await gift(player.id, f"1 chance sur {risk} d'y passer, et tu es là.", bot, db, cfg)
+        await gift(player.id, f"1 chance sur {risk} d'y passer.", bot, db, cfg)
     await progress(player, bot, db, cfg)
 
 
@@ -141,7 +141,7 @@ async def _claim_crown(winner: int, loser: int, db: Database) -> str:
         return ""
     await _pass_crown(held, {"id": winner, "since": now, "won": now}, db)
     await db.bump(winner, "couronne")
-    return "\n👑 <b>La couronne change de tête.</b>" if held else "\n👑 <b>La couronne était à terre. Plus maintenant.</b>"
+    return "\n👑 <b>La couronne change de tête.</b>"
 
 
 # --- Duel : au signal, le premier qui tire gagne. Tirer sur une fausse alerte, c'est perdre ---
@@ -172,10 +172,9 @@ async def cmd_duel(message: Message, command: CommandObject, bot: Bot, db: Datab
         return
     data = f"{message.from_user.id}:{target.id}:{int(time.time())}"
     held = await crown(db)
-    stake = "\n👑 La couronne est en jeu." if held is None or held["id"] in (target.id, message.from_user.id) else ""
+    stake = "\n👑 Pour la couronne." if held is None or held["id"] in (target.id, message.from_user.id) else ""
     await message.reply(
-        f"⚔️ {Target.from_user(message.from_user).mention} défie {target.mention}\n"
-        f"Au mot FEU, le premier qui tire gagne. L'autre se tait 1 min.{stake}",
+        f"⚔️ {Target.from_user(message.from_user).mention} défie {target.mention}. Le perdant se tait 1 min.{stake}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="⚔️ J'accepte", style="success", callback_data=f"duel:ok:{data}"),
             InlineKeyboardButton(text="👢 Je fuis", style="danger", callback_data=f"duel:no:{data}"),
@@ -220,7 +219,7 @@ async def _fight(callback: CallbackQuery, title: str, shoot: str) -> None:
     duel = _duels[key] = Duel()
     trigger = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔫 Tirer", style="danger", callback_data=shoot)]])
     feints = random.sample(FEINTS, random.choice((0, 1, 1, 2)))
-    screens = ["<i>Main sur l'arme. On tire au mot FEU, pas avant.</i>", *(f"<b>{feint}</b>" for feint in feints), SIGNAL]
+    screens = ["<i>On tire au mot FEU, pas avant.</i>", *(f"<b>{feint}</b>" for feint in feints), SIGNAL]
     try:
         for step, text in enumerate(screens):
             async with duel.screen:
@@ -250,7 +249,7 @@ async def _shoot(callback: CallbackQuery, challenger: int, opponent: int, bot: B
     other = await target_from_id(opponent if shooter.id == challenger else challenger, bot, db, cfg)
     winner, loser = (other, shooter) if early else (shooter, other)
     if early:
-        story = f"🏆 {winner.mention} n'a pas bougé. {loser.mention} a tiré avant le mot."
+        story = f"🏆 {winner.mention} gagne : {loser.mention} a tiré trop tôt."
     else:
         seconds = f"{delay:.2f}".replace(".", ",")
         story = f"🏆 {winner.mention} a tiré en {seconds} s"
@@ -258,7 +257,7 @@ async def _shoot(callback: CallbackQuery, challenger: int, opponent: int, bot: B
         await db.add_points(winner.id, 5)
     crowned = await _claim_crown(winner.id, loser.id, db)
     muted = await _game_mute(loser.id, "duel", bot, db, cfg)
-    outcome = f"💥 {loser.mention} se tait 1 min" if muted else f"🛡 {loser.mention} est admin : aucun effet"
+    outcome = f"\n💥 {loser.mention} se tait 1 min" if muted else ""
     async with duel.screen:  # un changement d'écran déjà parti ne doit pas recouvrir le résultat
-        await edit(callback, f"{story}\n{outcome}{crowned}")
+        await edit(callback, f"{story}{outcome}{crowned}")
     await progress(winner, bot, db, cfg)

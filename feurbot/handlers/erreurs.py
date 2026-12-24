@@ -3,7 +3,6 @@
 import logging
 import time
 from collections import deque
-from datetime import datetime
 from html import escape
 
 from aiogram import Bot, Router
@@ -34,14 +33,15 @@ async def on_error(event: ErrorEvent, bot: Bot, db: Database, cfg: Config) -> No
         log.info("Sans gravité (%s) : %s", where, error)
         return
     log.error("Panne sur %s", where, exc_info=error)
-    what = f"{where} — {type(error).__name__} : {shorten(str(error), 200)}"
+    detail = f"Telegram : {error.message}" if isinstance(error, TelegramAPIError) else f"{type(error).__name__} : {error}"
+    what = f"{where} · {shorten(detail, 90)}"
     recent.append((time.time(), what))
     if not on_cooldown(f"panne:{where}:{type(error).__name__}", 3600):
-        await send_log(bot, cfg, f"⚠️ <b>Panne</b> à {datetime.now(cfg.tz):%H:%M}\n<code>{escape(what)}</code>")
+        await send_log(bot, cfg, f"⚠️ <b>Panne</b> · <code>{escape(what)}</code>")
     try:
         if callback:
-            await callback.answer("Raté, c'est ma faute. Réessaie.")
+            await callback.answer("Raté. Réessaie.")
         elif command:
-            await whisper(message, "⚠️ Raté, c'est ma faute. C'est noté.")
+            await whisper(message, "⚠️ Raté. C'est noté.")
     except TelegramAPIError:
         pass

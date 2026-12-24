@@ -102,7 +102,7 @@ _REFUSALS = {
     "message can't be deleted": "Déjà effacé, ou trop vieux.",
     "message to pin not found": "Ce message n'existe plus.",
     "message to unpin not found": "Rien n'est épinglé.",
-    "too many requests": "Telegram demande de ralentir. Réessaie dans un instant.",
+    "too many requests": "Telegram demande de ralentir.",
 }
 
 
@@ -298,7 +298,7 @@ async def every_day(name: str, hour: int, bot: Bot, db: Database, cfg: Config, j
                 if left:
                     await asyncio.sleep(RETRY_AFTER)
                 else:
-                    await send_log(bot, cfg, f"⚠️ <b>{name}</b> : trois essais, trois échecs.\n{escape(shorten(str(exc) or type(exc).__name__, 300))}")
+                    await send_log(bot, cfg, f"⚠️ <b>{name}</b> : trois échecs · {escape(shorten(str(exc) or type(exc).__name__, 80))}")
         await db.set_setting(key, db.today())
         next_run += timedelta(days=1)  # à partir de l'heure prévue : un réveil en avance ne publie pas deux fois
 
@@ -354,7 +354,7 @@ def format_date(ts: int | float | datetime | None, cfg: Config) -> str:
         return "—"
     if isinstance(ts, datetime):
         ts = ts.timestamp()
-    return datetime.fromtimestamp(ts, cfg.tz).strftime("%d/%m/%Y %H:%M")
+    return datetime.fromtimestamp(ts, cfg.tz).strftime("%d/%m %H:%M" if abs(time.time() - ts) < 300 * 86400 else "%d/%m/%Y")
 
 
 def shorten(text: str | None, size: int = 80) -> str:

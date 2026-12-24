@@ -19,7 +19,7 @@ from ..config import Config
 from ..db import Database
 from ..filters import IsMember
 from ..targets import Target
-from ..univers import duo, emoji, fold
+from ..univers import emoji, fold
 from ..utils import PREFIXES, background, drop, edit, mention, react, shorten, whisper
 from .games import closed
 from .recompenses import gift, progress
@@ -82,9 +82,8 @@ MY_WORD = _button("Mon mot", "mot", style="success")
 
 def _lobby(game: Game) -> tuple[str, InlineKeyboardMarkup]:
     text = (
-        f"{emoji('mytho')} <b>L'imposteur</b>\nTout le monde reçoit le même mot, sauf une personne. Elle ne le sait pas.\n"
-        f"Un indice d'un mot chacun, puis on vote.\n\nIls jouent : {', '.join(escape(name) for name in game.players.values())}\n"
-        f"<i>Départ dans {LOBBY // 60} min, à partir de {FEWEST} joueurs.</i>"
+        f"{emoji('mytho')} <b>L'imposteur</b>\nTous le même mot, sauf un. Départ dans {LOBBY // 60} min, dès {FEWEST} joueurs.\n\n"
+        f"{', '.join(escape(name) for name in game.players.values())}"
     )
     return text, _rows([_button(f"Je joue · {len(game.players)}", "joue", style="success"), _button("Lancer", "lance")])
 
@@ -116,7 +115,7 @@ async def _play(game: Game, bot: Bot, db: Database, cfg: Config) -> None:
         await _show(game, bot, cfg, *_lobby(game))
         await game.wait(LOBBY)
         if len(game.players) < FEWEST:
-            await _show(game, bot, cfg, f"{emoji('rateau')} Pas assez de monde pour trouver un imposteur. Une autre fois.")
+            await _show(game, bot, cfg, f"{emoji('rateau')} Pas assez de monde. Une autre fois.")
             return
         _deal(game)
         await _turns(game, bot, cfg)
@@ -146,7 +145,7 @@ async def _turns(game: Game, bot: Bot, cfg: Config) -> None:
             game.turn = player
             await _show(
                 game, bot, cfg,
-                f"À toi, {mention(player, name)}. <b>Un seul mot</b> qui fait penser au tien, sans le dire.\n\n{_said(game)}", _rows([MY_WORD]),
+                f"À toi, {mention(player, name)} : <b>un seul mot</b>, sans dire le tien.\n\n{_said(game)}", _rows([MY_WORD]),
             )
             await game.wait(TURN)
             if game.turn:
@@ -162,12 +161,12 @@ async def on_clue(message: Message, text: str) -> bool:
     clue, mine = text.strip(' .,!?…"«»'), fold(game.words[player])
     said = {fold(word) for clues in game.clues.values() for word in clues}
     if len(clue.split()) != 1 or len(clue) > 30:
-        await whisper(message, "Un seul mot, c'est ton indice.")
+        await whisper(message, "Un seul mot.")
     elif fold(clue) in mine or mine in fold(clue):
         await drop(message)
-        await whisper(message, "Ça, c'est ton mot. Trouve autre chose, vite.")
+        await whisper(message, "Pas ton mot. Autre chose.")
     elif fold(clue) in said:
-        await whisper(message, "Déjà dit. Trouve autre chose.")
+        await whisper(message, "Déjà dit.")
     else:
         game.turn = 0
         game.clues[player].append(clue)
@@ -182,8 +181,7 @@ def playing(chat_id: int) -> bool:
 
 def _booth(game: Game) -> tuple[str, InlineKeyboardMarkup]:
     text = (
-        f"{emoji('juge')} <b>Qui est l'imposteur ?</b>\n\n{_said(game)}\n\n"
-        f"<i>{len(game.votes)} vote{'s' if len(game.votes) > 1 else ''} sur {len(game.players)}. Personne ne voit le tien.</i>"
+        f"{emoji('juge')} <b>Qui est l'imposteur ?</b> {len(game.votes)}/{len(game.players)}\n\n{_said(game)}"
     )
     return text, _rows([*(_button(shorten(name, 24), f"vote:{player}") for player, name in game.players.items()), MY_WORD])
 
@@ -202,11 +200,10 @@ async def _reveal(game: Game, bot: Bot, db: Database, cfg: Config) -> None:
     caught = against > max(votes.values(), default=0)
     liar = mention(game.impostor, game.players[game.impostor])
     common = next(word for player, word in game.words.items() if player != game.impostor)
-    lines = duo(f"C'était {liar} ou quoi ?", f"Feur. Et oui : {against} voix, c'est plié." if caught else "Feur. Et oui. Vous n'avez rien vu.")
     await _show(
         game, bot, cfg,
-        f"{lines}\n\nSon mot : <b>{game.words[game.impostor]}</b>\nLe vôtre : <b>{common}</b>\n\n"
-        + ("Les autres gagnent <b>5 points</b>." if caught else "L'imposteur gagne <b>10 points</b> et un personnage."),
+        f"{emoji('mytho')} C'était {liar}. {'Bien vu.' if caught else "Vous n'avez rien vu."}\n"
+        f"<b>{game.words[game.impostor]}</b>, pas <b>{common}</b>.",
     )
     log.info("Imposteur : %s joueurs, %s", len(game.players), "démasqué" if caught else "passé inaperçu")
     await db.count_use("partie:imposteur")
@@ -241,7 +238,7 @@ async def on_impostor(callback: CallbackQuery, bot: Bot) -> None:
         game.players[user.id] = user.first_name
         if len(game.players) >= MOST:
             game.step.set()  # avant toute attente, comme « Lancer » : plus tard, ce serait le tour du premier joueur qui sauterait
-        await callback.answer("Tu joues. Reste dans le coin.")
+        await callback.answer("Tu joues.")
         if not game.words:
             await edit(callback, *_lobby(game))
         return
@@ -252,18 +249,18 @@ async def on_impostor(callback: CallbackQuery, bot: Bot) -> None:
         if game.words:
             await callback.answer()  # double appui : c'est déjà parti
         elif len(game.players) < FEWEST:
-            await callback.answer(f"Il faut être {FEWEST}. Appelle du monde.", show_alert=True)
+            await callback.answer(f"Il faut être {FEWEST}.", show_alert=True)
         elif user.id != next(iter(game.players)):
-            await callback.answer("C'est à la personne qui a ouvert la partie de lancer.")
+            await callback.answer("Ce n'est pas ta partie.")
         else:
             game.step.set()
             await callback.answer()
     elif choice == "mot":
-        await callback.answer(f"Ton mot : {game.words[user.id]}\n\nGarde-le pour toi.", show_alert=True)
+        await callback.answer(f"Ton mot : {game.words[user.id]}", show_alert=True)
     elif choice == "vote" and game.voting:
         chosen = int(rest[0])
         if chosen == user.id:
-            await callback.answer("Voter contre soi-même, c'est noble. Mais non.")
+            await callback.answer("Pas contre toi-même.")
             return
         first = user.id not in game.votes
         game.votes[user.id] = chosen

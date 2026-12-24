@@ -54,7 +54,7 @@ async def maybe(message: Message, text: str, bot: Bot, db: Database, cfg: Config
         return
     if on_cooldown("apparition", GAP) or await db.count_use("événement:apparition") > PER_DAY[often]:
         return
-    kinds = {wild: 6, chasse.arrival: 3, intruder: 2} | ({memoire.recall: 3} if await memoire.old(db) else {})
+    kinds = {wild: 6, chasse.arrival: 3, intruder: 2} | ({memoire.recall: 3} if await is_on(db, "resurgir") and await memoire.old(db) else {})
     kind = random.choices(list(kinds), list(kinds.values()))[0]
     background(kind(bot, db, cfg))
 
@@ -94,18 +94,18 @@ async def on_catch(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config)
         return
     if random.random() < (0.5 if name == "mega" else 0.4 if name in RARES else 0.25):
         missed.add(user.id)
-        await callback.answer("Raté ! Il t'a filé entre les doigts. Les autres ont encore une chance.", show_alert=True)
+        await callback.answer("Raté, il t'a filé entre les doigts.", show_alert=True)
         return
     _caught.add(message.message_id)  # avant toute attente : un seul gagnant
     del _wild[message.message_id]
     new = await award(user.id, name, db)
-    await callback.answer(f"Attrapé : {CREATIONS[name]['titre']}{'' if new else ' (en double)'}. Il est dans /collection.")
+    await callback.answer(f"Attrapé : {CREATIONS[name]['titre']}{'' if new else ' (en double)'}")
     await bot.edit_message_reply_markup(
         chat_id=message.chat.id, message_id=message.message_id, reply_markup=_one(f"Attrapé par {shorten(user.first_name, 24)}", "col:voir")
     )
     target = Target.from_user(user)
     if name == "mega":
-        await bot.send_message(cfg.chat_id, f"{target.mention} attrape le <b>Mega FEUR</b>. Une chance sur soixante.\n\n{mega()}")
+        await bot.send_message(cfg.chat_id, f"{target.mention} attrape le <b>Mega FEUR</b> !\n\n{mega()}")
     await progress(target, bot, db, cfg)
 
 
@@ -141,14 +141,14 @@ async def intruder(bot: Bot, db: Database, cfg: Config) -> None:
     ]
     try:
         await sent.edit_text(
-            "<b>Qui n'était pas là ?</b>\nUn seul essai chacun. Le premier qui trouve le garde.",
+            "<b>Qui n'était pas là ?</b> Un seul essai.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[buttons[:2], buttons[2:]]),
         )
         await asyncio.sleep(THINK)
     finally:
         unsolved = _riddles.pop(sent.message_id, None) is riddle
     if unsolved:
-        await sent.edit_text(f"C'était {describe(odd, True)}. Il est reparti tout seul.")
+        await sent.edit_text(f"C'était {describe(odd, True)}.")
 
 
 @router.callback_query(F.data.startswith("intrus:"))
@@ -158,7 +158,7 @@ async def on_guess(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config)
         await callback.answer("Trop tard.")
         return
     if user.id in riddle.tried:
-        await callback.answer("Un seul essai. Tu l'as déjà grillé.")
+        await callback.answer("Un seul essai.")
         return
     riddle.tried.add(user.id)
     if riddle.choices[int(callback.data.split(":")[1])] != riddle.odd:
@@ -198,7 +198,7 @@ async def _chain(message: Message, text: str, bot: Bot, db: Database, cfg: Confi
     for member in team:
         await db.add_points(member, CHAIN_POINTS)
     pulse.spoke()
-    await message.reply(f"Vous l'avez écrit à {len(team)}. <b>+{CHAIN_POINTS} points</b> chacun.\n\n{mega()}")
+    await message.reply(f"<b>+{CHAIN_POINTS} points</b> chacun.\n\n{mega()}")
     return True
 
 
@@ -206,9 +206,9 @@ async def _chain(message: Message, text: str, bot: Bot, db: Database, cfg: Confi
 
 PRESENTS = {
     "noel": ("C'est quoi, sous le sapin ?", "Un cadeau chacun. Même toi."),
-    "reveillon": ("On fait quoi ce soir ?", "Feur. Et un dernier cadeau avant minuit."),
+    "reveillon": ("On fait quoi ce soir ?", "Feur. Et un dernier cadeau."),
     "nouvel_an": ("Nouvelle année, nouveau quoi ?", "Toujours feur. Tiens, un cadeau."),
-    "valentin": ("Tu m'offres quoi ?", "Feur. Et un personnage. Me remercie pas."),
+    "valentin": ("Tu m'offres quoi ?", "Feur. Et un personnage."),
     "halloween": ("Des bonbons ou quoi ?", "Ou feur. Sers-toi."),
     "vendredi13": ("Il va se passer quoi ?", "Feur. Et une boîte sur deux est vide."),
 }
@@ -228,23 +228,23 @@ async def _present(bot: Bot, db: Database, cfg: Config) -> None:
 async def on_present(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     user, day = callback.from_user, moteur.special_day(datetime.now(cfg.tz).date())
     if day not in PRESENTS:
-        await callback.answer("La fête est finie. À la prochaine.", show_alert=True)
+        await callback.answer("La fête est finie.", show_alert=True)
         return
     if await db.bump(user.id, "cadeau") > 1:
-        await callback.answer("Un par personne. Tu l'as déjà ouvert.", show_alert=True)
+        await callback.answer("Déjà ouvert.", show_alert=True)
         return
     opened = await db.count_use("cadeau ouvert")
     if day == "vendredi13" and random.random() < 0.5:
-        await callback.answer("Vide. C'est vendredi 13, je t'avais prévenu.", show_alert=True)
+        await callback.answer("Vide. C'est vendredi 13.", show_alert=True)
     else:
         name, new = await offer(user.id, db, rare=db.today().endswith("12-25"))
         rarity = "Un rare : " if name in RARES or name == "mega" else ""
-        await callback.answer(f"{rarity}{CREATIONS[name]['titre']}{'' if new else ', en double'}.\nIl t'attend dans /collection.", show_alert=True)
+        await callback.answer(f"{rarity}{CREATIONS[name]['titre']}{'' if new else ', en double'}.", show_alert=True)
     if not on_cooldown(f"cadeaux:{callback.message.message_id}", 10):  # le compteur monte, mais pas à chaque clic
         try:
             await bot.edit_message_reply_markup(
                 chat_id=callback.message.chat.id, message_id=callback.message.message_id,
-                reply_markup=_one(f"Ouvrir mon cadeau · {opened} déjà ouvert{'s' if opened > 1 else ''}", "cadeau", style="danger"),
+                reply_markup=_one(f"Ouvrir mon cadeau · {opened}", "cadeau", style="danger"),
             )
         except TelegramAPIError as exc:
             log.info("Compteur de cadeaux non mis à jour : %s", exc)
@@ -257,9 +257,9 @@ async def on_present(callback: CallbackQuery, bot: Bot, db: Database, cfg: Confi
 async def legend(message: Message, bot: Bot, db: Database) -> None:
     """Au premier message du jour d'une personne : très rarement, le bot décide qu'il est fan d'elle."""
     user = message.from_user.id
-    if not await is_on(db, "evenements") or random.random() > (0.06 if await db.bumped(user, "points", 7) < 30 else 0.02):
+    if not await is_on(db, "legende") or random.random() > (0.06 if await db.bumped(user, "points", 7) < 30 else 0.02):
         return
     if await db.count_use("événement:légende") == 1:
         moteur.give_aura(user, "🔥", 5, 3 * 3600)
-        await whisper_to(bot, message.chat.id, user, f"{emoji('star')} Aujourd'hui, tu es ma légende. Cherche pas, c'est comme ça.")
+        await whisper_to(bot, message.chat.id, user, f"{emoji('star')} Aujourd'hui, tu es ma légende.")
 

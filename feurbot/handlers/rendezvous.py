@@ -49,15 +49,15 @@ DEBATE = (
 )
 # compteur de la semaine -> (minimum pour y figurer, la ligne)
 AWARDS = {
-    "feur": (3, "🏆 Plus rapide que moi : {who}, {n} feur"),
-    "victime": (3, "🤡 Abonnement au feur : {who}, {n} « quoi »"),
-    "duel": (2, "🔫 Gâchette : {who}, {n} duels gagnés"),
-    "survie": (4, "💀 Miraculé de la roulette : {who}, {n} clics"),
-    "nuit": (2, "😴 N'a pas dormi : {who}, {n} nuits"),
-    "coupable": (1, "⚖ Casier judiciaire : {who}"),
-    "imposteur": (1, "🤥 Personne n'a rien vu : {who}, imposteur"),
-    "quiz": (2, "👀 A tout retenu : {who}, {n} « Qui a dit ça ? »"),
-    "don": (2, "❤️ Le cœur sur la main : {who}, {n} doubles offerts"),
+    "feur": (3, "🏆 {who}, {n} feur"),
+    "victime": (3, "🤡 {who}, {n} « quoi »"),
+    "duel": (2, "🔫 {who}, {n} duels gagnés"),
+    "survie": (4, "💀 {who}, {n} clics à la roulette"),
+    "nuit": (2, "😴 {who}, {n} nuits blanches"),
+    "coupable": (1, "⚖ {who}, coupable"),
+    "imposteur": (1, "🤥 {who}, imposteur jamais vu"),
+    "quiz": (2, "👀 {who}, {n} bonnes réponses"),
+    "don": (2, "❤️ {who}, {n} doubles offerts"),
 }
 
 
@@ -112,7 +112,7 @@ async def post_quiz(bot: Bot, db: Database, cfg: Config) -> bool:
     options = random.sample([author, *random.sample(others, min(3, len(others)))], min(4, len(others) + 1))
     sent = await bot.send_poll(
         cfg.chat_id, f"Qui a dit ça ?\n« {quote['text']} »", [InputPollOption(text=shorten(name, 100)) for name in options], type="quiz",
-        correct_option_ids=[options.index(author)], is_anonymous=False, explanation=f"C'était {author}, {ago(quote['at'])}. {QUIZ_POINTS} points pour ceux qui savaient.",
+        correct_option_ids=[options.index(author)], is_anonymous=False, explanation=f"C'était {author}, {ago(quote['at'])}.",
     )
     await db.set_setting("quiz", {"poll": sent.poll.id if sent.poll else None, "right": options.index(author)})
     await db.set_setting("quiz_posés", [*asked, quote["message_id"]][-100:])
@@ -132,27 +132,27 @@ async def on_answer(answer: PollAnswer, bot: Bot, db: Database, cfg: Config) -> 
 
 
 async def post_awards(bot: Bot, db: Database, cfg: Config) -> bool:
-    """Le palmarès de la semaine : cinq lignes, pas toujours les mêmes, et dix points par ligne."""
+    """Le palmarès de la semaine : trois lignes, pas toujours les mêmes, et dix points par ligne."""
     async def first(counter: str):
         return next((row for row in await db.leaders(counter, 7, 3) if row["user_id"] != bot.id and row["first_name"]), None)
 
     lines, winners = [], []
     best = await first("points")
     if best:
-        lines.append(f"📈 La semaine : {Target.from_row(best).mention}, {best['value']} points")
+        lines.append(f"📈 {Target.from_row(best).mention}, {best['value']} points")
         winners.append(best["user_id"])
     for counter in random.sample(list(AWARDS), len(AWARDS)):
         least, line = AWARDS[counter]
         row = await first(counter)
-        if row and row["value"] >= least and len(lines) < 5:
+        if row and row["value"] >= least and len(lines) < 3:
             lines.append(line.format(who=Target.from_row(row).mention, n=row["value"]))
             winners.append(row["user_id"])
     if len(lines) < 3:
         return False
     moment = next((row for row in await db.souvenirs("moment") if time.time() - row["at"] < 7 * 86400 and quotable(row["text"])), None)
     if moment:
-        lines.append(f"🗿 La phrase : « {escape(moment['text'])} » — {escape(moment['name'])}")
-    await bot.send_message(cfg.chat_id, "🏆 <b>Le palmarès de la semaine</b>\n\n" + "\n".join(lines) + f"\n\n<i>{AWARD_POINTS} points par ligne.</i>")
+        lines.append(f"🗿 « {escape(shorten(moment['text'], 60))} » — {escape(moment['name'])}")
+    await bot.send_message(cfg.chat_id, "🏆 <b>La semaine</b>\n\n" + "\n".join(lines))
     for winner in winners:
         await db.add_points(winner, AWARD_POINTS)
     return True
@@ -192,4 +192,4 @@ async def cmd_publish(message: Message, command: CommandObject, bot: Bot, db: Da
     except TelegramAPIError as exc:
         await whisper(message, explain(exc))
     else:
-        await whisper(message, "✅ Publié" if done else "Pas encore de quoi en faire un. Laisse-les parler un peu.")
+        await whisper(message, "✅ Publié" if done else "Pas encore assez de matière.")

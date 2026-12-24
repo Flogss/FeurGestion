@@ -63,16 +63,15 @@ async def view(user_id: int, db: Database, picked: str = "") -> tuple[str, Inlin
     if solved or len(tries) >= TRIES:
         streak = await db.code_streak(user_id)
         end = f"Trouvé en {len(tries)}." + (f" {streak} jours d'affilée." if streak > 1 else "") if solved else f"Raté. C'était {faces(secret)}"
-        text = "<b>Code du jour</b>\n\n" + "\n".join(lines) + f"\n\n{end}\nLe prochain arrive à minuit."
+        text = "<b>Code du jour</b>\n\n" + "\n".join(lines) + f"\n\n{end}"
         return text, InlineKeyboardMarkup(inline_keyboard=[[_button("Montrer ma grille", "partage", style="success"), menu]])
 
     known = {face: mark for guess in tries for face, mark in zip(guess, marks(guess, secret))}
     empty = tag(UNIVERS["vide"], "⬛")
     lines.append(faces(picked) + empty * (SIZE - len(picked)))
     text = (
-        f"<b>Code du jour</b> · essai {len(tries) + 1} sur {TRIES}\n"
-        "Quatre personnages différents. Lesquels, et dans quel ordre ?\n\n" + "\n".join(lines) +
-        "\n\n<i>🎯 bien placé · 👀 mal placé · ❌ absent</i>"
+        f"<b>Code du jour</b> · essai {len(tries) + 1}/{TRIES}\n\n" + "\n".join(lines) +
+        f"\n\n<i>{'🎯 bien placé · 👀 mal placé · ❌ absent' if tries else 'Quatre personnages, dans le bon ordre.'}</i>"
     )
     buttons = [
         _button("·", f"choix:{day}:{picked}") if str(i) in picked else _button(
@@ -112,7 +111,7 @@ async def on_code(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
     day, picked = rest
     said = None
     if day != db.today():
-        said, picked = "Minuit est passé : nouveau code.", ""
+        said, picked = "Nouveau code.", ""
     elif len(picked) == SIZE:
         said, picked = await _try(user.id, picked, bot, db, cfg), ""
     await callback.answer(said)
@@ -138,7 +137,7 @@ async def _try(user_id: int, guess: str, bot: Bot, db: Database, cfg: Config) ->
     if len(tries) <= 2:
         await db.bump(user_id, "code2")
     first = await db.solvers(code["day"]) == 1
-    await gift(user_id, "Code trouvé, et avant tout le monde." if first else "Code trouvé.", bot, db, cfg, rare=first)
+    await gift(user_id, "Code trouvé en premier." if first else "Code trouvé.", bot, db, cfg, rare=first)
     return "Trouvé !"
 
 
@@ -146,7 +145,7 @@ async def _share(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) -
     code, user = await _today(db), callback.from_user
     tries, solved = await db.code_of(user.id, code["day"])
     if not solved and len(tries) < TRIES:
-        await callback.answer("Finis d'abord celui du jour.")
+        await callback.answer("Finis-le d'abord.")
         return
     if await db.bump(user.id, "partage") > 1:
         await callback.answer("Déjà montré.")

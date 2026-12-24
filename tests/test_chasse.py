@@ -101,7 +101,7 @@ async def test_chasse_gagnee(w):
         won = {someone["first_name"]: await w.db.bumped(someone["id"], "feur") for someone in (hunter, late)}
         assert sorted(won.values()) == [0, 1], won
         winner = hunter if won["Chasseur"] else late
-        assert "🏆" in w.reactions() and "plus rapide" in w.whispers(winner)[0], "le premier point s'explique, à lui seul"
+        assert "🏆" in w.reactions() and "Plus rapide" in w.whispers(winner)[0], "le premier point s'explique, à lui seul"
         await hunt
         assert not w.public() and not w.of("SendSticker"), "battu, le bot ne répond pas en plus"
     assert (await w.db.get_user(winner["id"]))["points"] >= 50 + 5
@@ -112,7 +112,7 @@ async def test_chasse_gagnee(w):
 async def test_chasse_perdue(w):
     """Personne ne répond : le bot marque, d'une ligne, d'un sticker, d'un rare ou du Mega FEUR selon le tirage."""
     await w.db.conn.execute("DELETE FROM compteurs WHERE name = 'feur'")
-    tried = ((0.9, None, None), (0.3, True, None), (0.03, True, "Rare · 1 chance sur 25"), (0.005, False, "Légendaire · 1 chance sur 100"))
+    tried = ((0.9, None, None), (0.3, True, None), (0.03, True, "Rare · 1 sur 25"), (0.005, False, "Légendaire · 1 sur 100"))
     for value, sticker, button in tried:
         with luck(value):
             await w.say(await w.person("Victime"), "tu fais quoi")

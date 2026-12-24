@@ -46,7 +46,7 @@ async def cmd_mod(message: Message, command: CommandObject, bot: Bot, db: Databa
     await set_mod_commands(bot, cfg, target.id, True)
     log.info("%s nommé modo par %s", target.id, message.from_user.id)
     await message.reply(
-        f"🛡 {target.mention} est modo.\n<i>Pour recevoir les alertes : ouvre une conversation avec moi et envoie /start.</i>"
+        f"🛡 {target.mention} est modo. Envoie-moi /start en privé pour les alertes."
     )
     await log_action("mod", target, message.from_user, bot, cfg)
 

@@ -5,7 +5,7 @@ import asyncio
 from outils import BOSS, brain, luck
 
 from feurbot import moteur, utils
-from feurbot.handlers import antiflood, controle, erreurs, evenements, recompenses, reglages
+from feurbot.handlers import antiflood, controle, erreurs, evenements, recompenses, reglages, repliques
 
 
 async def test_reglages_acces(w):
@@ -47,6 +47,7 @@ async def test_reglages_effets(w):
     await w.say(member, "quoi")
     assert not w.public() and not w.reactions()
     await w.press(BOSS, "Quoi → feur")
+    await w.click(BOSS, "set:essai")
     await w.press(BOSS, "Changements de nom")
     await w.say({**member, "first_name": "Autre nom"}, "coucou")
     assert "Membre → Autre nom" in w.public()[0]
@@ -107,7 +108,7 @@ async def test_donnees(w):
     await w.say(BOSS, "/reglages")
     await w.press(BOSS, "Données")
     text = w.of("EditEphemeralMessageText")[0].text
-    assert "/top 2" in text and "Jamais utilisées" in text and "/duel" in text and "Pannes depuis le démarrage : aucune" in text
+    assert "/top 2" in text and "⚠️" not in text and text.count("\n") <= 5, text
     await w.press(BOSS, "Sauvegarde")
     assert w.of("SendDocument")[0].chat_id == BOSS["id"]
     with brain("Un frigo vide, tu fais quoi ?\nRien\nTout"):
@@ -124,7 +125,7 @@ async def test_donnees(w):
     try:
         await w.press(BOSS, "Un personnage")
         await asyncio.sleep(0)
-        assert called and "regarde le groupe" in w.of("AnswerCallbackQuery")[0].text
+        assert called and "parti" in w.of("AnswerCallbackQuery")[0].text
     finally:
         evenements.wild = real
 
@@ -133,6 +134,53 @@ async def test_donnees(w):
     assert await w.db.souvenirs() and "définitif" in w.of("EditEphemeralMessageText")[0].text, "on demande avant d'effacer"
     await w.press(BOSS, "Oui, tout oublier")
     assert not await w.db.souvenirs() and not await w.db.chat_lines() and await w.db.get_user(member["id"])
+
+
+async def test_membres(w):
+    """La page Membres : l'équipe, la semaine, et la parole rendue d'un toucher."""
+    member, loud = await w.person("Curieux"), await w.person("Bruyant")
+    await w.db.conn.execute("UPDATE actions SET until = 1 WHERE action = 'mute'")
+    await w.say(BOSS, "/mute 1h", reply_to=await w.say(loud, "blabla"))
+    w.session.status[loud["id"]] = "restricted"
+    await w.click(member, f"don:libre:{loud['id']}")
+    assert w.alerts() and not w.of("RestrictChatMember"), "réservé aux admins"
+    await w.click(BOSS, "don:gens")
+    assert "mutes" in w.of("EditMessageText")[0].text
+    await w.press(BOSS, "🆓 Bruyant")
+    assert w.of("RestrictChatMember")[0].permissions.can_send_messages
+    w.session.status[loud["id"]] = "member"
+    await w.click(BOSS, "don:gens")
+    assert not any(text.startswith("🆓") for text in w.buttons())
+
+
+async def test_repliques(w):
+    """Une phrase du groupe devient une réponse à « quoi », et s'en va d'un toucher."""
+    modo, member = await w.person("Modo"), await w.person("Drôle")
+    await w.db.add_mod(modo["id"], BOSS["id"])
+    await w.say(member, "/replique coucou")
+    assert not await w.db.list_snippets("replique"), "réservé à l'équipe"
+    await w.say(modo, "/replique")
+    assert "Réponds /replique" in w.whispers(modo)[0]
+    for line, answer in (
+        ("Feur, <b>évidemment</b>", "Retenue"), ("feur, <b>evidemment</b>", "Déjà"), ("a" * (repliques.LONGEST + 1), "Trop long"),
+        ("va sur exemple.fr", "Ni lien"), ("salut @quelqu", "Ni lien"),
+    ):
+        await w.say(modo, f"/replique {line}")
+        assert answer in w.whispers(modo)[0], line
+    assert [row["text"] for row in await w.db.list_snippets("replique")] == ["Feur, &lt;b&gt;évidemment&lt;/b&gt;"]
+    with luck(0.3):
+        assert moteur.answer(moteur.read("quoi"), 12) == "Feur, &lt;b&gt;évidemment&lt;/b&gt;"
+    with luck(0.9):
+        assert moteur.answer(moteur.read("quoi"), 12) != "Feur, &lt;b&gt;évidemment&lt;/b&gt;"
+    moteur.set_house([])
+    await repliques.load(w.db)
+    assert moteur._house, "retrouvée après un redémarrage"
+    await w.say(modo, "/repliques")
+    await w.click(member, "rep:liste")
+    assert w.alerts() and moteur._house
+    await w.say(modo, "/repliques")
+    await w.press(modo, "🗑 1")
+    assert not moteur._house and not await w.db.list_snippets("replique")
 
 
 async def test_pannes(w):
@@ -146,13 +194,13 @@ async def test_pannes(w):
     w.db.save_flocko = broken
     try:
         await w.say(member, "/flocko")
-        assert "ma faute" in w.whispers(member)[0]
+        assert "Raté" in w.whispers(member)[0]
         assert any("Panne" in text and "/flocko" in text for text in w.whispers(BOSS))
         await w.say(member, "/flocko")
-        assert "ma faute" in w.whispers(member)[0] and not w.whispers(BOSS), "une alerte par heure et par panne"
+        assert "Raté" in w.whispers(member)[0] and not w.whispers(BOSS), "une alerte par heure et par panne"
     finally:
         del w.db.save_flocko  # la vraie méthode, celle de la classe, reprend sa place
     assert len(erreurs.recent) == 2
     await w.click(BOSS, "don:voir")
-    assert "/flocko — RuntimeError" in w.of("EditMessageText")[0].text and "&lt;volontaire&gt;" in w.of("EditMessageText")[0].text
+    assert "/flocko · RuntimeError" in w.of("EditMessageText")[0].text and "&lt;volontaire&gt;" in w.of("EditMessageText")[0].text
     assert controle.DAYS == 30

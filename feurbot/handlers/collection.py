@@ -12,7 +12,7 @@ from ..db import Database
 from ..filters import IsMember
 from ..progression import BADGES
 from ..targets import Target, reply_error, resolve_target, target_from_id
-from ..univers import CREATIONS, UNIVERS, duo, emoji, tag
+from ..univers import CREATIONS, UNIVERS, emoji, tag
 from ..utils import PREFIXES, edit, on_cooldown, whisper, whisper_to
 from .recompenses import PERSOS, RARES, describe, offer, progress
 
@@ -23,7 +23,6 @@ router = Router(name="collection")
 ORDER = [name for name in PERSOS if name not in RARES] + RARES  # les six rares ferment la dernière rangée
 ROW = 8
 GIFTS_PER_DAY = 5
-HOW = "Un personnage passe de temps en temps dans le groupe. Le code du jour, les jeux et la chasse au feur en donnent aussi."
 
 
 def _buttons(*rows: list[tuple[str, str]]) -> InlineKeyboardMarkup:
@@ -34,15 +33,14 @@ async def album(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
     owned = await db.owned(user_id)
     kept = [name for name in ORDER if name in owned]
     if not owned:
-        text = f"{duo('Elle est où, ma collection ?', 'Nulle part. Mais le premier est pour moi.')}\n\n{HOW}"
-        return text, _buttons([("Prendre mon premier personnage", "col:premier")], [("Mes succès", "col:succes"), ("Menu", "menu:accueil")])
+        return "Pas encore de personnage. Le premier est offert.", _buttons([("Le prendre", "col:premier")], [("Mes succès", "col:succes"), ("Menu", "menu:accueil")])
     missing = tag(UNIVERS["vide"], "⬛")
     cells = [emoji(name) if name in owned else missing for name in ORDER]
     grid = "\n".join("".join(cells[i : i + ROW]) for i in range(0, len(cells), ROW))
     doubles = sum(count - 1 for count in owned.values())
-    facts = [f"Rares {sum(name in owned for name in RARES)}/{len(RARES)}", f"Le groupe {len(await db.found() & set(PERSOS))}/{len(PERSOS)}"]
+    facts = [f"Rares {sum(name in owned for name in RARES)}/{len(RARES)}"]
     if doubles:
-        facts.insert(1, f"Doubles {doubles}")
+        facts.append(f"Doubles {doubles}")
     if "mega" in owned:
         facts.append(f"Mega FEUR ×{owned['mega']}")
     text = f"<b>Ta collection</b> · {len(kept)}/{len(PERSOS)}\n\n{grid}\n\n{' · '.join(facts)}"
@@ -52,9 +50,9 @@ async def album(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
 async def first(user_id: int, db: Database) -> str:
     """Le premier personnage est offert, une seule fois. Retourne ce qu'il faut dire à la personne."""
     if on_cooldown(f"premier:{user_id}", 10) or await db.owned(user_id):  # un double clic n'en donne pas deux
-        return "Tu as déjà le tien. Les autres s'attrapent."
+        return "Tu as déjà le tien."
     name, _ = await offer(user_id, db)
-    return f"Pour toi : {CREATIONS[name]['titre']}. Plus que {len(PERSOS) - (name in PERSOS)}."
+    return f"Pour toi : {CREATIONS[name]['titre']}."
 
 
 async def badges(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]:
@@ -65,8 +63,8 @@ async def badges(user_id: int, db: Database) -> tuple[str, InlineKeyboardMarkup]
     # Les plus proches d'abord : c'est là qu'on a envie d'aller
     close = sorted((b for name, b in BADGES.items() if name not in won), key=lambda b: -min(stats.get(b.stat, 0) / b.goal, 1))
     if close:
-        lines.append("\n<b>À ta portée</b>")
-        lines += [f"{emoji(b.face)} <b>{b.title}</b> — {b.how.lower()} <i>({min(stats.get(b.stat, 0), b.goal)}/{b.goal})</i>" for b in close[:5]]
+        lines.append("")
+        lines += [f"{emoji(b.face)} {b.how} · {min(stats.get(b.stat, 0), b.goal)}/{b.goal}" for b in close[:3]]
     return "\n".join(lines), _buttons([("Ma collection", "col:voir"), ("Menu", "menu:accueil")])
 
 
@@ -87,7 +85,7 @@ async def cmd_give(message: Message, command: CommandObject, bot: Bot, db: Datab
     owned = await db.owned(message.from_user.id)
     doubles = [name for name in ORDER if owned.get(name, 0) > 1]
     if not doubles:
-        await whisper(message, "Pas de double à donner. Tu gardes toujours le dernier exemplaire.")
+        await whisper(message, "Tu n'as pas de double.")
         return
     buttons = [
         InlineKeyboardButton(text=f"×{owned[name] - 1}", icon_custom_emoji_id=CREATIONS[name]["emoji"], callback_data=f"don2:{name}:{target.id}")
@@ -104,7 +102,7 @@ async def on_give(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         await callback.answer()
         return
     if await db.bumped(giver.id, "don") >= GIFTS_PER_DAY:
-        await callback.answer(f"{GIFTS_PER_DAY} cadeaux par jour, pas plus. Même toi.", show_alert=True)
+        await callback.answer(f"{GIFTS_PER_DAY} cadeaux par jour, pas plus.", show_alert=True)
         return
     if not await db.give(giver.id, target.id, name):
         await callback.answer("Tu n'as plus ce double.", show_alert=True)
@@ -122,7 +120,7 @@ async def on_album(callback: CallbackQuery, bot: Bot, db: Database) -> None:
     """Depuis son propre message privé, on tourne la page ; depuis un message public, chacun ouvre le sien."""
     choice, message = callback.data.removeprefix("col:"), callback.message
     if choice == "donner":
-        await callback.answer("Réponds au message de quelqu'un avec /donner : tu choisiras le double.", show_alert=True)
+        await callback.answer("Réponds à quelqu'un avec /donner.", show_alert=True)
         return
     if choice == "premier":
         await callback.answer(await first(callback.from_user.id, db), show_alert=True)

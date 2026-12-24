@@ -40,7 +40,7 @@ async def cmd_save(message: Message, command: CommandObject, db: Database) -> No
             media_type, file_id = extract_media(reply)
         text = text or (reply.html_text if reply.text or reply.caption else None)
     if not NOTE_NAME.fullmatch(name) or not (text or media_type):
-        await whisper(message, "<code>/save nom texte</code>, ou <code>/save nom</code> en réponse à un message")
+        await whisper(message, "<code>/save nom texte</code>, ou en réponse")
         return
     await db.save_snippet("note", name, text, media_type, file_id, message.from_user.id)
     await whisper(message, f"📌 <code>#{escape(name)}</code> enregistrée")
@@ -56,7 +56,7 @@ async def cmd_clear(message: Message, command: CommandObject, db: Database) -> N
 @router.message(Command("notes", prefix=PREFIXES, ignore_case=True), IsMember())
 async def cmd_notes(message: Message, db: Database) -> None:
     names = " ".join(f"<code>#{escape(row['name'])}</code>" for row in await db.list_snippets("note"))
-    await whisper(message, f"<b>📌 Notes</b> — écris le nom pour l'afficher\n{names}" if names else "📌 Aucune note.")
+    await whisper(message, f"<b>📌 Notes</b>\n{names}" if names else "📌 Aucune note.")
 
 
 @router.message(Command("rules", "regles", "règles", prefix=PREFIXES, ignore_case=True), IsMember())

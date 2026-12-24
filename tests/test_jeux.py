@@ -147,12 +147,12 @@ async def test_duel_tir_trop_tot(w):
         fight = asyncio.create_task(w.click(b, accept, message))
         await asyncio.sleep(0.02)
         await w.click(a, accept.replace("duel:ok", "duel:shoot"), message)
-        assert "avant le mot" in edited(w) and "Trop tôt !" in bubbles(w)
+        assert "trop tôt" in edited(w) and "Trop tôt !" in bubbles(w)
         assert w.session.status[a["id"]] == "restricted" and w.session.status[b["id"]] == "member"
         await fight
-        assert shows(w, "avant le mot") and not shows(w, "FEU !"), "le signal ne recouvre pas le résultat"
+        assert shows(w, "trop tôt") and not shows(w, "FEU !"), "le signal ne recouvre pas le résultat"
     with shorter(games, **{**FAST, "TOO_EARLY": 5}):
-        assert "avant le mot" in await beats(w, b, a), "trop rapide pour avoir lu : le tir était parti avant"
+        assert "trop tôt" in await beats(w, b, a), "trop rapide pour avoir lu : le tir était parti avant"
 
 
 async def test_couronne(w):
@@ -169,7 +169,7 @@ async def test_couronne(w):
         await w.db.set_setting("couronne", {**held, **{key: held[key] - value for key, value in seconds.items()}})
 
     with shorter(games, **FAST):
-        assert "était à terre" in await beats(w, king, rival) and await holder() == king["id"]
+        assert "change de tête" in await beats(w, king, rival) and await holder() == king["id"]
         assert "👑" not in await beats(w, third, rival) and await holder() == king["id"], "battre quelqu'un d'autre ne la donne pas"
         assert "ne bouge pas" in await beats(w, king, rival)
         await age(since=600)
@@ -178,7 +178,7 @@ async def test_couronne(w):
         assert await w.db.bumped(rival["id"], "couronne") == 1
 
         message, accept = await challenge(w, king, rival)
-        assert "en jeu" in message["text"]
+        assert "Pour la couronne" in message["text"]
         await w.click(rival, accept.replace("duel:ok", "duel:no"), message)
         assert "fuit" in edited(w) and "change de tête" in edited(w) and await holder() == king["id"], "fuir la fait perdre"
         message, _ = await challenge(w, third, rival)
@@ -229,19 +229,19 @@ async def test_code(w):
     assert enigme.marks("0123", "0123") == "oooo" and enigme.marks("3210", "0123") == "~~~~" and enigme.marks("0456", "0123") == "oxxx"
 
     asked = await w.say(first, "/code")
-    assert not w.public() and asked["message_id"] in w.deleted() and "essai 1 sur 5" in w.whispers(first)[0], "personne ne la voit jouer"
+    assert not w.public() and asked["message_id"] in w.deleted() and "essai 1/5" in w.whispers(first)[0], "personne ne la voit jouer"
     await play(w, first, "0456")
-    assert "essai 2 sur 5" in board(w) and "🎯❌❌❌" in board(w)
+    assert "essai 2/5" in board(w) and "🎯❌❌❌" in board(w)
     styles = {b.callback_data[-1]: b.style for row in list(w.session.shown.values())[-1][2].inline_keyboard[:2] for b in row}
     assert styles["0"] == "success" and styles["4"] == "danger" and styles["7"] is None, "ce qu'on sait déjà se voit sur les boutons"
     utils._cooldowns.clear()
     await play(w, first, "0456")
-    assert bubbles(w) == ["Déjà essayé."] and "essai 2 sur 5" in board(w), "un essai n'est pas perdu deux fois"
+    assert bubbles(w) == ["Déjà essayé."] and "essai 2/5" in board(w), "un essai n'est pas perdu deux fois"
     before = await points(w, first)
     await play(w, first, "0123")
     assert bubbles(w) == ["Trouvé !"] and "Trouvé en 2" in board(w)
     said = "\n".join(w.whispers(first) + w.public())
-    assert "avant tout le monde" in said and ("rare" in said or "légendaire" in said) and "Voyant" in said, said
+    assert "en premier" in said and ("rare" in said or "légendaire" in said) and "Voyant" in said, said
     assert await points(w, first) >= before + 8 + 1 + 20, "huit points, un personnage, deux succès"
 
     await w.click(first, "code:partage")
@@ -251,7 +251,7 @@ async def test_code(w):
     assert not w.public() and bubbles(w) == ["Déjà montré."]
 
     await w.click(second, "code:jouer")
-    assert "essai 1 sur 5" in w.whispers(second)[0], "sous la grille d'un autre, chacun ouvre la sienne"
+    assert "essai 1/5" in w.whispers(second)[0], "sous la grille d'un autre, chacun ouvre la sienne"
     await w.click(second, "code:partage")
     assert not w.public() and "Finis" in bubbles(w)[0]
     await play(w, second, "0123")
@@ -264,7 +264,7 @@ async def test_code(w):
     await w.click(clumsy, f"code:choix:{w.db.today()}:0123")
     assert "Raté" in edited(w) and not (await w.db.code_of(clumsy["id"], w.db.today()))[1], "cinq essais, pas six"
     await w.click(clumsy, "code:choix:2020-01-01:0123")
-    assert "Minuit est passé" in bubbles(w)[0]
+    assert "Nouveau code" in bubbles(w)[0]
 
     await w.db.set_setting("jeux", False)
     await w.say(clumsy, "/code")
@@ -289,7 +289,7 @@ async def test_proces(w):
     assert "Accusé" in trial and "yaourt" in trial and proces._case["accused"] == accused["id"], "sans IA, des phrases toutes prêtes"
     for someone in (accuser, accused):
         await w.press(someone, "Coupable")
-        assert "tu ne votes pas" in w.alerts()[0]
+        assert "dans l'affaire" in w.alerts()[0]
     await w.press(jury[0], "Innocent")
     assert list(w.buttons()) == ["Coupable · 0", "Innocent · 1"]
     await w.press(jury[0], "Coupable")
@@ -302,7 +302,7 @@ async def test_proces(w):
     bench = w.message({"id": BOT_ID, "is_bot": True, "first_name": "FeurBot"}, "procès", message_id=proces._case["message"])
     for juror in jury[1:]:
         await w.click(juror, vote, bench)
-    assert "<b>Coupable</b>, 7 voix à 0" in edited(w) and not proces._case, "la septième voix ferme le procès"
+    assert "<b>Coupable</b>, 7 à 0" in edited(w) and not proces._case, "la septième voix ferme le procès"
     assert await w.db.bumped(accused["id"], "coupable") == 1 and "Casier" in "\n".join(w.whispers(accused))
     clowned = 0
     for i in range(7):
@@ -316,11 +316,11 @@ async def test_proces(w):
     await w.say(accuser, "/proces", reply_to=w.message(accused, "encore moi"))
     assert "Déjà jugé" in w.whispers(accuser)[0]
     await sue(w, accuser, accuser)
-    assert "Te dénoncer" in w.whispers(accuser)[0] and not proces._case
+    assert "Toi-même" in w.whispers(accuser)[0] and not proces._case
     await sue(w, accuser, accused, "mon grand-père est mort hier")
     assert "Pas là-dessus" in w.whispers(accuser)[0] and not proces._case
     await w.say(accuser, "/proces")
-    assert "Réponds au message" in w.whispers(accuser)[0]
+    assert "Réponds à un message" in w.whispers(accuser)[0]
 
 
 async def test_proces_fins(w):
@@ -332,7 +332,7 @@ async def test_proces_fins(w):
         for juror in jury:
             await w.press(juror, "Innocent")
         await asyncio.sleep(0.15)
-        assert shows(w, "<b>Innocent</b>, 3 voix à 0") and shows(w, "Plaignant</a>, qui a dérangé")
+        assert shows(w, "<b>Innocent</b>, 3 à 0") and shows(w, "Le clown est pour")
         await w.say(accuser, "ah")
         assert "🤡" in w.reactions(), "le clown change de camp"
         await sue(w, accuser, accused)
@@ -349,7 +349,7 @@ async def test_proces_fins(w):
     for juror in jury[1:]:
         await w.press(juror, "Coupable")
     await proces._verdict(w.bot, w.db, w.cfg)
-    assert shows(w, "<b>Coupable</b>, 3 voix à 0") and await w.db.get_setting("proces_en_cours") is None
+    assert shows(w, "<b>Coupable</b>, 3 à 0") and await w.db.get_setting("proces_en_cours") is None
 
     robot = {"id": BOT_ID, "is_bot": True, "first_name": "FeurBot"}
     with brain(json.dumps({"defense": "Un bot, ça a des droits ou quoi ?", "accusation": "Non. <b>Coupable</b>."})) as ia:
@@ -403,11 +403,11 @@ async def test_imposteur(w):
     people = await table(w, "Anna", "Bilal", "Chloé")
     anna, bilal, _ = people
     outsider = await w.person("Dehors")
-    assert "Ils jouent : Anna, Bilal, Chloé" in last(w)
+    assert "Anna, Bilal, Chloé" in last(w)
     await w.press(bilal, "Je joue")
     assert bubbles(w) == ["Tu y es déjà."]
     await w.press(bilal, "Lancer")
-    assert "ouvert la partie" in bubbles(w)[0] and not imposteur._games[CHAT].words
+    assert "pas ta partie" in bubbles(w)[0] and not imposteur._games[CHAT].words
     await w.press(anna, "Lancer")
     await asyncio.sleep(0.01)
     game = imposteur._games[CHAT]
@@ -422,7 +422,7 @@ async def test_imposteur(w):
     speaker = await clue(w, people, "deux mots")
     assert "Un seul mot" in w.whispers(speaker)[0] and game.turn == speaker["id"]
     leaked = await w.say(speaker, words[speaker["id"]].split()[0].upper())
-    assert "ton mot" in w.whispers(speaker)[0] and leaked["message_id"] in w.deleted(), "son mot est effacé avant qu'on le lise"
+    assert "Pas ton mot" in w.whispers(speaker)[0] and leaked["message_id"] in w.deleted(), "son mot est effacé avant qu'on le lise"
     waiting = next(user for user in people if user["id"] != game.turn)
     await w.say(waiting, "hors-jeu")
     assert not w.whispers(waiting) and game.turn == speaker["id"], "les autres peuvent parler, ça ne compte pas"
@@ -438,14 +438,14 @@ async def test_imposteur(w):
     liar = next(user for user in people if user["id"] == game.impostor)
     others = [user for user in people if user is not liar]
     await w.press(liar, liar["first_name"])
-    assert not game.votes and "noble" in bubbles(w)[0]
+    assert not game.votes and "Pas contre" in bubbles(w)[0]
     before = [await points(w, user) for user in others]
     await w.press(liar, others[0]["first_name"])
-    assert "1 vote sur 3" in last(w)
+    assert "</b> 1/3" in last(w)
     for user in others:
         await w.press(user, liar["first_name"])
     await asyncio.sleep(0.02)
-    assert shows(w, "Et oui : 2 voix") and shows(w, f"Son mot : <b>{words[game.impostor]}</b>\nLe vôtre : <b>{common[0]}</b>") and not imposteur._games
+    assert shows(w, "Bien vu") and shows(w, f"<b>{words[game.impostor]}</b>, pas <b>{common[0]}</b>") and not imposteur._games
     assert [await points(w, user) for user in others] == [n + 5 for n in before]
     await w.press(anna, "Mon mot")
     assert bubbles(w) == ["Cette partie est finie."]

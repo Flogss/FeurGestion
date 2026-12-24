@@ -34,15 +34,15 @@ def describe_status(member, cfg: Config) -> str:
     if status == ChatMemberStatus.MEMBER:
         return "✅ Membre"
     if status == ChatMemberStatus.LEFT:
-        return "👢 Pas dans le groupe"
+        return "👢 Parti"
 
     until = member.until_date
-    end = " définitivement" if until is None or until.timestamp() <= 0 else f" jusqu'au {format_date(until, cfg)}"
+    end = "" if until is None or until.timestamp() <= 0 else f" jusqu'au {format_date(until, cfg)}"
     if status == ChatMemberStatus.KICKED:
         return f"⛔️ Banni{end}"
     text = ("🔇 Mute" if not member.can_send_messages else "⚠️ Restreint") + end
     if not member.is_member:
-        text += " (pas dans le groupe)"
+        text += ", parti"
     return text
 
 
@@ -54,18 +54,17 @@ async def _admin_names(db: Database, rows) -> dict[int, str]:
     return names
 
 
-def _entry(row, cfg: Config, admins: dict[int, str]) -> list[str]:
-    parts = [format_date(row["created_at"], cfg), ACTION_LABELS.get(row["action"], row["action"])]
+def _entry(row, cfg: Config, admins: dict[int, str], who: str = "") -> str:
+    parts = [f"{ACTION_LABELS.get(row['action'], row['action'])} {who}".strip()]
     if row["action"] in ("ban", "mute"):
         parts.append(format_duration(row["duration"]))
     if row["reason"]:
-        parts.append(escape(shorten(row["reason"])))
-    if row["proof"]:
-        parts.append(f"« {escape(shorten(row['proof']))} »")
-    by = row["admin_id"]
-    if by and by != row["user_id"]:
-        parts.append(f"par {escape(admins.get(by, str(by)))}")
-    return parts
+        parts.append(escape(shorten(row["reason"], 40)))
+    if row["proof"] and not who:  # sur la fiche : ce que la personne avait écrit
+        parts.append(f"« {escape(shorten(row['proof'], 60))} »")
+    if row["admin_id"] and row["admin_id"] != row["user_id"]:
+        parts.append(escape(admins.get(row["admin_id"], str(row["admin_id"]))))
+    return " · ".join([*parts, format_date(row["created_at"], cfg)])
 
 
 def _periods(names, key: str) -> list[list]:
@@ -80,16 +79,9 @@ def _periods(names, key: str) -> list[list]:
     return periods
 
 
-def _period_lines(periods, render, cfg: Config) -> list[str]:
-    lines = []
-    for value, start, end in reversed(periods):
-        when = (
-            f"actuel, vu depuis le {format_date(start, cfg)}"
-            if end is None
-            else f"du {format_date(start, cfg)} au {format_date(end, cfg)}"
-        )
-        lines.append(f"• {render(value)} — {when}")
-    return lines
+def _former(periods, render, cfg: Config) -> str:
+    """Les anciennes valeurs, la plus récente d'abord, et quand chacune a disparu."""
+    return ", ".join(f"{render(value)} ({format_date(end, cfg)})" for value, _, end in reversed(periods[:-1]))
 
 
 @router.message(Command("info", prefix=PREFIXES, ignore_case=True), IsStaff())
@@ -120,44 +112,35 @@ async def cmd_info(message: Message, command: CommandObject, bot: Bot, db: Datab
     last_join = await db.last_action(target.id, "join")
     admins = await _admin_names(db, history)
 
-    # 4 lignes visibles ; le détail (historique, pseudos) reste replié sous « Afficher plus ».
     age = "🕵️ Compte récent" if db.is_recent(target.id) else None
     role = "👑 Admin du bot" if target.id in cfg.admin_ids else "🛡 Modo" if await db.is_mod(target.id) else None
-    pseudo = f"@{escape(target.username)}" if target.username else "sans pseudo"
+    pseudo = f"@{escape(target.username)}" if target.username else None
+    past = (("⛔️", counts.get("ban")), ("🔇", counts.get("mute")), ("👢", counts.get("kick")), ("⚠️", warns))
     summary = [
-        f"<b>👤 {target.mention}</b> · {pseudo} · <code>{target.id}</code>",
-        " · ".join(part for part in ("🤖 Bot" if is_bot else None, role, status, age) if part),
-        f"💬 <b>{row['message_count'] if row else 0}</b> messages · dernier : {format_date(row['last_seen'], cfg) if row else '—'}",
-        f"⛔️ <b>{counts.get('ban', 0)}</b> bans · 🔇 <b>{counts.get('mute', 0)}</b> mutes · "
-        f"👢 <b>{counts.get('kick', 0)}</b> kicks · ⚠️ <b>{warns}</b> warns",
+        (f"<b>👤 {target.mention}</b>", pseudo, f"<code>{target.id}</code>"),
+        ("🤖 Bot" if is_bot else None, role, status, age),
+        (f"💬 {row['message_count']}", f"vu {format_date(row['last_seen'], cfg)}" if row["last_seen"] else None) if row else (),
+        [f"{face} {n}" for face, n in past if n],
     ]
-    details = [
-        f"Vu la 1re fois : {format_date(row['first_seen'], cfg) if row else '—'}",
-        f"Dernière arrivée : {format_date(last_join['created_at'], cfg) if last_join else '—'}",
-    ]
-    if history:
-        details += ["", "<b>⏱ Historique</b>"]
-        details += ["• " + " — ".join(_entry(entry, cfg, admins)) for entry in history]
-    if names:
-        details += ["", "<b>👤 Pseudos</b>"]
-        details += _period_lines(
-            _periods(names, "username"), lambda u: f"@{escape(u)}" if u else "<i>sans pseudo</i>", cfg
-        )
-        name_periods = _periods(names, "full_name")
-        if len(name_periods) > 1:
-            details += ["", "<b>✏️ Noms</b>"]
-            details += _period_lines(name_periods, escape, cfg)
+    # Le reste est replié : l'arrivée, les sanctions, les anciens pseudos et noms
+    details = [f"📥 {format_date(last_join['created_at'], cfg)}"] if last_join else []
+    details += [_entry(entry, cfg, admins) for entry in history if entry["action"] != "join"]
+    details += filter(None, (
+        _former(_periods(names, "username"), lambda name: f"@{escape(name)}" if name else "sans pseudo", cfg),
+        _former(_periods(names, "full_name"), escape, cfg),
+    ))
+    text = "\n".join(filter(None, (" · ".join(filter(None, parts)) for parts in summary)))
 
     keyboard = None
     if target.id != bot.id and not await is_staff(target.id, cfg, db):
         keyboard = gestures(target.id, ("warn", "mute24"), ("mute", "ban"), ("free",))
-    await whisper(message, "\n".join(summary) + "\n" + expandable(details), keyboard)
+    await whisper(message, text + ("\n" + expandable(details) if details else ""), keyboard)
 
 
 @router.message(Command("logs", prefix=PREFIXES, ignore_case=True), IsStaff())
 async def cmd_logs(message: Message, command: CommandObject, db: Database, cfg: Config) -> None:
     arg = (command.args or "").strip()
-    limit = max(1, min(int(arg), 100)) if arg.isdigit() else 15
+    limit = max(1, min(int(arg), 100)) if arg.isdigit() else 8
     rows = await db.recent_sanctions(limit)
     if not rows:
         await whisper(message, "🛡 Aucune sanction.")
@@ -167,7 +150,5 @@ async def cmd_logs(message: Message, command: CommandObject, db: Database, cfg: 
     lines = []
     for row in rows:
         who = mention(row["user_id"], full_name(row["first_name"], row["last_name"]) if row["first_name"] else str(row["user_id"]))
-        entry = _entry(row, cfg, admins)
-        entry.insert(2, f"{who} (<code>{row['user_id']}</code>)")
-        lines.append("• " + " — ".join(entry))
-    await whisper(message, f"<b>🛡 Dernières sanctions</b> · {len(rows)}\n" + expandable(lines))
+        lines.append(_entry(row, cfg, admins, f"{who} <code>{row['user_id']}</code>"))
+    await whisper(message, "<b>🛡 Sanctions</b>\n" + expandable(lines))

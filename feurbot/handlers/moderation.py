@@ -31,7 +31,6 @@ from ..utils import (
     drop,
     edit,
     explain,
-    format_date,
     format_duration,
     in_chat,
     message_link,
@@ -207,10 +206,10 @@ async def sanction(
         if not on_cooldown(f"excès:{staff.id}", 3600):
             log.warning("%s a sorti %s personnes en dix minutes : bloqué", staff.id, MOD_LIMIT)
             await send_log(
-                bot, cfg, f"🚨 {Target.from_user(staff).label} vient de sortir {MOD_LIMIT} personnes en dix minutes. J'ai bloqué la suite.\n"
+                bot, cfg, f"🚨 {Target.from_user(staff).label} : {MOD_LIMIT} personnes dehors en dix minutes. Bloqué.\n"
                 f"Compte volé ? <code>/unmod {staff.id}</code>",
             )
-        return "❌ Trop de monde dehors d'un coup. Demande à un admin.", 0
+        return "❌ Trop de monde dehors. Demande à un admin.", 0
     until = int(time.time()) + duration if duration else None
     try:
         await apply_sanction(action, target.id, until, bot, cfg)
@@ -222,18 +221,18 @@ async def sanction(
 
     details = []
     if action in UNDO:
-        details.append(f"⏱ {format_duration(duration)}" + (f" (jusqu'au {format_date(until, cfg)})" if until else ""))
+        details.append(format_duration(duration))
     if reason:
-        details.append(f"✏️ {escape(reason)}")
+        details.append(escape(reason))
     if evidence:
-        details.append(f"🔗 {message_link(cfg.chat_id, evidence)}")
+        details.append(f'<a href="{message_link(cfg.chat_id, evidence)}">voir</a>')
     await log_action(action, target, staff, bot, cfg, *details, evidence=(cfg.chat_id, evidence) if evidence else None)
     return None, action_id
 
 
 async def log_action(action: str, target: Target, staff: User, bot: Bot, cfg: Config, *details: str, evidence=None) -> None:
-    lines = [f"#{action.upper()} #id{target.id}", f"👤 {target.label}", *details, f"🛡 {Target.from_user(staff).label}"]
-    await send_log(bot, cfg, "\n".join(lines), evidence=evidence)
+    parts = [f"#{action.upper()} {target.mention} #id{target.id}", *details, Target.from_user(staff).mention]
+    await send_log(bot, cfg, " · ".join(parts), evidence=evidence)
 
 
 def _text(action: str, target: Target, duration: int | None, reason: str | None) -> str:
@@ -278,7 +277,7 @@ async def cmd_sanction(message: Message, command: CommandObject, bot: Bot, db: D
         except TelegramAPIError as exc:
             log.warning("Suppression des messages %s impossible : %s", to_delete, exc)
     notice = await bot.send_message(
-        message.chat.id, f"{_text(action, target, duration, reason)}\n<i>{quip(action)}</i>",
+        message.chat.id, _text(action, target, duration, reason) + ("" if reason else f"\n<i>{quip(action)}</i>"),
         reply_markup=undo_keyboard(action_id, action) if action in UNDO else None,
     )
     if action in PUNISHMENTS and not reason:
@@ -335,7 +334,7 @@ async def on_undo(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config) 
         return
     _undone.add(row["id"])
     undo, target = UNDO[row["action"]], await target_from_id(row["user_id"], bot, db, cfg)
-    reason = f"annulation du {row['action']} du {format_date(row['created_at'], cfg)}"
+    reason = "annulation"
     error, _ = await sanction(undo, target, callback.from_user, bot, db, cfg, reason=reason)
     if error:
         _undone.discard(row["id"])
@@ -367,7 +366,7 @@ async def on_reason(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config
         )
     except TelegramAPIError as exc:
         log.info("Annonce de la sanction non complétée : %s", exc)
-    await send_log(bot, cfg, f"#{row['action'].upper()} #id{row['user_id']}\n✏️ {reason}")
+    await send_log(bot, cfg, f"#{row['action'].upper()} #id{row['user_id']} · {reason}")
 
 
 @router.callback_query(F.data.startswith("appel:"))
@@ -378,15 +377,15 @@ async def on_appeal(callback: CallbackQuery, bot: Bot, db: Database, cfg: Config
         await callback.answer()
         return
     if on_cooldown(f"appel:{row['id']}", DAY):
-        await callback.answer("C'est déjà transmis. L'équipe regarde.", show_alert=True)
+        await callback.answer("Déjà transmis.", show_alert=True)
         return
     proof = f"\n<blockquote>{escape(row['proof'])}</blockquote>" if row["proof"] else ""
     await alert(
-        f"<b>💬 Il conteste sa sanction</b>\n👤 {Target.from_user(callback.from_user).label}\n"
+        f"<b>💬 Contesté</b> · {Target.from_user(callback.from_user).label}\n"
         f"{ACTION_LABELS[row['action']]} · {format_duration(row['duration'])} · {escape(row['reason'] or 'sans raison')}{proof}",
         row["user_id"], 0, (("free", "refuse"),), bot, db, cfg,
     )
-    await callback.answer("Transmis à l'équipe. Elle te répondra ici.", show_alert=True)
+    await callback.answer("Transmis à l'équipe.", show_alert=True)
 
 
 # --- Warns ---
@@ -404,7 +403,7 @@ async def warn(
     await db.add_action("warn", target.id, staff.id, reason)
     warns = await db.user_warns(target.id)
     why = f"✏️ {escape(reason)}" if reason else None
-    await log_action("warn", target, staff, bot, cfg, f"⚠️ {len(warns)}/{WARN_LIMIT}", *filter(None, [why]))
+    await log_action("warn", target, staff, bot, cfg, f"{len(warns)}/{WARN_LIMIT}", *([escape(reason)] if reason else []))
 
     lines = [f"<b>⚠️ Warn {len(warns)}/{WARN_LIMIT}</b> — {target.mention}", why]
     buttons = [[InlineKeyboardButton(text="🗑 Retirer", callback_data=f"unwarn:{warn_id}")]]
@@ -514,10 +513,10 @@ async def _follow_up(
     if gesture == "trust" or (doubtful and gesture == "free"):
         await db.add_action("trust", user_id, staff.id)
     if gesture == "trust":
-        await whisper_to(bot, cfg.chat_id, user_id, "✅ L'équipe a vérifié : tout est bon. Tu peux écrire normalement.")
+        await whisper_to(bot, cfg.chat_id, user_id, "✅ Tout est bon, tu peux écrire.")
     elif gesture == "refuse":
         await whisper_to(bot, cfg.chat_id, user_id, "💬 L'équipe a regardé. La sanction reste.")
     for witness in witnesses.pop(message_id, ()):
         await whisper_to(
-            bot, cfg.chat_id, witness, "🚨 Ton signalement : l'équipe a agi. Merci." if punished else "🚨 Ton signalement : l'équipe a regardé, rien de grave."
+            bot, cfg.chat_id, witness, "🚨 L'équipe a agi. Merci." if punished else "🚨 L'équipe a regardé : rien de grave."
         )

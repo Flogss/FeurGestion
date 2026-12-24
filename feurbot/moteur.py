@@ -195,6 +195,14 @@ PUNS = [
 ]
 
 
+_house: list[str] = []  # les répliques du groupe, ajoutées avec /replique
+
+
+def set_house(lines: list[str]) -> None:
+    _house[:] = lines
+    _decks.pop("maison", None)  # une réplique retirée ne doit plus sortir de la pioche en cours
+
+
 def answer(reading: Reading, hour: int, first: bool = False, again: int = 0) -> str:
     """La réplique à un « quoi ». `again` : combien de fois la même personne vient déjà de se faire avoir."""
     if reading.strong:
@@ -207,6 +215,8 @@ def answer(reading: Reading, hour: int, first: bool = False, again: int = 0) -> 
         return draw("nuit", _NIGHT).format(h=hour or "minuit").replace("minuit h", "minuit")
     if reading.words > 25:
         return draw("long", _LONG)
+    if _house and random.random() < 1 / 3:
+        return draw("maison", _house)
     if reading.echo and random.random() < 0.6:
         return reading.echo
     return draw("quoi", ANSWERS)

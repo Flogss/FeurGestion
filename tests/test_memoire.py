@@ -73,7 +73,7 @@ async def test_souvenir(w):
     await fresh(w)
     author, reader, other = await w.person("Vieux <b>"), await w.person("Lectrice"), await w.person("Autre")
     await w.say(reader, "/souvenir")
-    assert "Rien pour l'instant" in w.whispers(reader)[0] and "3 personnes" in w.whispers(reader)[0] and not w.public()
+    assert "Rien pour l'instant" in w.whispers(reader)[0] and not w.public()
     await famous(w, author, "j'ai jamais fini un seul puzzle", days=5)
     await famous(w, author, "le fromage devrait voter & payer", days=70)
     await w.say(reader, "/souvenir")
@@ -86,9 +86,9 @@ async def test_souvenir(w):
     assert re.fullmatch(r"https://t\.me/c/1234567890/\d+", links[0])
 
     await w.press(reader, "Le ressortir")
-    assert "Lectrice" in w.public()[0] and "Vieux &lt;b&gt;" in w.public()[0] and bubbles(w) == ["C'est dans le groupe"]
+    assert "Vieux &lt;b&gt;" in w.public()[0] and bubbles(w) == ["C'est dans le groupe"]
     await w.press(other, "Le ressortir")
-    assert not w.public() and "respirer" in bubbles(w)[0]
+    assert not w.public() and "On vient" in bubbles(w)[0]
     utils._cooldowns.clear()
     await w.press(reader, "Le ressortir")
     utils._cooldowns.clear()
@@ -109,9 +109,9 @@ async def test_oublie_moi(w):
     await w.db.remember("blague", "Le débat sur les pâtes")
     await w.click(shy, "mem:moi")
     text = w.of("EditMessageText")[0].text
-    assert "l'IA : 1" in text and "réagir le groupe : 1" in text and "Groq" in text
+    assert "48 h : 1" in text and "souvenirs : 1" in text and "Groq" in text
     await w.press(shy, "M'oublier")
-    assert "Je ne garde ni tes messages" in w.of("EditMessageText")[0].text and bubbles(w) == ["Oublié."]
+    assert "Ni tes messages" in w.of("EditMessageText")[0].text and bubbles(w) == ["Oublié."]
     assert not await w.db.souvenirs("moment") and [row["text"] for row in await w.db.souvenirs("blague")] == ["Le débat sur les pâtes"]
     said = await w.say(shy, "et ça, tu le gardes")
     assert not any(row["user_id"] == shy["id"] for row in await w.db.chat_lines()), "plus rien n'est gardé de ses messages"
@@ -286,7 +286,7 @@ async def test_ia_contexte(w):
         assert not w.whispers(member) and len(ask.asked) == before, "quota vidé : silence s'il n'a pas été appelé"
         utils._cooldowns.clear()
         await w.say(member, "feurbot encore une question")
-        assert "À demain" in w.whispers(member)[0]
+        assert "Assez parlé" in w.whispers(member)[0]
         await w.db.set_setting("ia", False)
         utils._cooldowns.clear()
         await w.say(member, "feurbot tu dors")
@@ -374,4 +374,4 @@ async def test_rendez_vous_de_18h(w):
     assert not w.of("SendPoll")
     with shorter(rendezvous, KINDS={"quiz": kind("quiz", False)}):
         await w.say(BOSS, "/quiz")
-    assert "Pas encore de quoi" in w.whispers(BOSS)[0]
+    assert "Pas encore assez" in w.whispers(BOSS)[0]

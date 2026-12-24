@@ -39,11 +39,9 @@ PAGES = {
         "animations": Switch("🎬 Stickers et Mega"),
         "titres": Switch("🎖 Titres"),
         "accueil": Switch("👋 Cadeau d'accueil"),
-        "sangmata": Switch("👤 Changements de nom", False),
     }),
     "jeux": ("🎮 Jeux, événements", {
         "jeux": Switch("⚔️ Jeux"),
-        "proces": Switch("⚖ Procès"),
         "apparitions": Switch("👋 Personnages", "normales", OFTEN),
         "evenements": Switch("🎉 Événements"),
         "sondage": Switch("🗳 Rendez-vous de 18 h"),
@@ -68,6 +66,12 @@ PAGES = {
         "memoire": Switch("🧠 Se souvenir"),
         "memoire_jours": Switch("⏳ Garder", 90, {30: "30 jours", 90: "90 jours", 365: "un an"}),
         "memoire_seuil": Switch("👀 À partir de", 3, {2: "2 réactions", 3: "3 réactions", 5: "5 réactions"}),
+    }),
+    "essai": ("🧪 À l'essai", {
+        "proces": Switch("⚖ Procès"),
+        "legende": Switch("🔥 Légende du jour"),
+        "resurgir": Switch("🧠 Vieux souvenirs"),
+        "sangmata": Switch("👤 Changements de nom", False),
     }),
 }
 SWITCHES = {key: switch for _, switches in PAGES.values() for key, switch in switches.items()}
@@ -98,7 +102,8 @@ def _home() -> tuple[str, InlineKeyboardMarkup]:
     pages = [_button(title, f"set:{page}") for page, (title, _) in PAGES.items()] + [_button("🤡 Personnages", "set:persos")]
     silence = _button("🔊 Reprendre la parole", "set:parle", False) if pulse.hushed() else _button("🔇 Silence pendant 1 h", "set:silence")
     return f"{FEUR}\n<b>Réglages</b>", InlineKeyboardMarkup(inline_keyboard=[
-        *(pages[i : i + 2] for i in range(0, len(pages), 2)), [_button("📊 Données", "don:voir"), silence], [_button("Menu", "menu:accueil")],
+        *(pages[i : i + 2] for i in range(0, len(pages), 2)), [_button("👤 Membres", "don:gens"), _button("📊 Données", "don:voir")],
+        [silence], [_button("Menu", "menu:accueil")],
     ])
 
 
@@ -111,8 +116,9 @@ async def _page(page: str, db: Database) -> tuple[str, InlineKeyboardMarkup]:
         buttons.append(_button(text, f"set:{page}:{key}", current not in OFF))
     wide = [[button] for button in buttons if ":" in button.text]  # les réglages à plusieurs valeurs ont besoin de place
     short = [button for button in buttons if ":" not in button.text]
-    return f"<b>{title}</b>\nVert : activé. Rouge : coupé.", InlineKeyboardMarkup(inline_keyboard=[
-        *(short[i : i + 2] for i in range(0, len(short), 2)), *wide, [_button("Retour", "set:accueil")],
+    lines = [[_button("✏️ Vos répliques", "rep:liste")]] if page == "auto" else []
+    return f"<b>{title}</b>", InlineKeyboardMarkup(inline_keyboard=[
+        *(short[i : i + 2] for i in range(0, len(short), 2)), *wide, *lines, [_button("Retour", "set:accueil")],
     ])
 
 
@@ -125,7 +131,7 @@ async def _characters(db: Database) -> tuple[str, InlineKeyboardMarkup]:
         )
         for name, item in CREATIONS.items() if item["emoji"]
     ]
-    return "<b>🤡 Personnages</b>\nTouche pour empêcher l'un d'eux d'apparaître. Ceux déjà attrapés restent à leur propriétaire.", InlineKeyboardMarkup(
+    return "<b>🤡 Personnages</b>\nRouge : n'apparaît plus.", InlineKeyboardMarkup(
         inline_keyboard=[*(buttons[i : i + 5] for i in range(0, len(buttons), 5)), [_button("Retour", "set:accueil")]]
     )
 

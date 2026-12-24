@@ -1,5 +1,7 @@
+import hashlib
 import logging
 import random
+import re
 import time
 from html import escape
 
@@ -15,7 +17,7 @@ from ..content import MEDIA_LABELS, extract_media, html_args, render, send_conte
 from ..db import Database
 from ..filters import IsAdmin
 from ..targets import Target
-from ..univers import CREATIONS, duo
+from ..univers import CREATIONS
 from ..utils import PREFIXES, expandable, explain, on_cooldown, shorten, whisper_to
 from .collection import first
 from .recompenses import ALBUM, progress
@@ -29,19 +31,23 @@ _site: dict = {"at": float("-inf"), "data": None}
 
 # Une variante est tirée au hasard à chaque arrivée (jamais deux fois la même d'affilée)
 DEFAULT_TEXTS = [
-    "✨ Bienvenue {mention} sur <b>{chat}</b> ! Règle n°1 : ici on ne dit pas « quoi ». Tu sais très bien pourquoi. 😏",
-    "👋 Toc toc ? C'est {mention} ! Entre, essuie tes pieds, et surtout ne dis jamais « quoi ».",
-    "🎉 Un membre sauvage apparaît : {mention} ! Il utilise « Dire bonjour ». C'est super efficace. (Membre n°{count})",
-    "💥 {mention} vient d'atterrir sur <b>{chat}</b>. Bagages : aucun. Blagues nulles : bientôt mille.",
-    "🚨 Attention tout le monde, {mention} est là ! Faites semblant d'être normaux.",
-    "🆓 {mention} a rejoint le groupe. Les pizzas sont pour les admins, désolé. Les blagues, elles, sont gratuites.",
-    "🧪 Expérience n°{count} : on ajoute {mention} au groupe et on observe. Bonne chance.",
-    "👀 {mention} est arrivé. Petit conseil de survie : si on te dit « quoi », réponds « feur ».",
-    "🎬 Et voici {mention}, dans le rôle du petit nouveau. Membre n°{count}. Action !",
-    "🛡 Bienvenue soldat {mention}. Ta mission : survivre aux blagues. Tes chances : faibles.",
-    "🔔 Ding dong, {mention} est entré. Les admins t'ont à l'œil. Enfin, quand ils sont réveillés.",
-    "🔥 {mention} débarque sur <b>{chat}</b> ! Tape <code>/flocko</code> pour connaître ton taux de flocko. C'est vital.",
+    "✨ Bienvenue {mention}. Ici, on ne dit pas « quoi ».",
+    "👋 Toc toc ? C'est {mention}.",
+    "🎉 Un {mention} sauvage apparaît !",
+    "💥 {mention} vient d'atterrir.",
+    "🚨 {mention} est là. Soyez normaux.",
+    "🆓 Bienvenue {mention}. Ici, les blagues sont gratuites.",
+    "🧪 Expérience n°{count} : {mention}.",
+    "👀 Bienvenue {mention}. On te dit « quoi » ? Réponds « feur ».",
+    "🎬 {mention}, dans le rôle du petit nouveau.",
+    "🛡 Bienvenue, soldat {mention}.",
+    "🔔 Ding dong, c'est {mention}.",
+    "🔥 Bienvenue {mention}. Tente un /flocko.",
 ]
+# Les douze textes d'origine du site étaient trop longs. Tant que l'un d'eux n'a pas été réécrit là-bas, sa version courte part à sa place.
+LONG = (
+    "735a4299", "8bd83003", "5228920c", "b97b50b7", "f0b9ce9a", "05085f89", "123db817", "8cbab70f", "ca578c09", "d681123e", "6c47d8af", "c5787228",
+)
 # Ancien message unique : remplacé par les variantes s'il n'avait pas été personnalisé
 OLD_DEFAULT = (
     "✨ Bienvenue {mention} sur <b>{chat}</b> !\n"
@@ -56,12 +62,19 @@ def site_managed() -> bool:
     return site.configured()
 
 
+def _short(text: str) -> str:
+    """Le texte du site, ou sa version courte si c'est encore l'un des douze d'origine. Son emoji du début est gardé."""
+    key = hashlib.sha1(re.sub(r"<[^>]+>", "", text).partition(" ")[2].encode()).hexdigest()[:8]
+    face = re.match(r"(?:<tg-emoji[^>]*>.*?</tg-emoji>|\S+) ", text)
+    return face[0] + DEFAULT_TEXTS[LONG.index(key)].partition(" ")[2] if face and key in LONG else text
+
+
 async def _fetch_site() -> dict | None:
     """Variantes du site, déjà en HTML Telegram ({mention}… remplacés ici), et boutons communs. None si indisponible."""
     data = await site.get_json("/api/gestion/welcome")
     if not data:
         return None
-    texts = [str(text) for text in data.get("texts") or [] if text]
+    texts = [_short(str(text)) for text in data.get("texts") or [] if text]
     keyboard = data.get("keyboard") if isinstance(data.get("keyboard"), list) else []
     return {"enabled": bool(data.get("enabled")), "texts": texts, "keyboard": keyboard} if texts else None
 
@@ -120,14 +133,13 @@ async def on_greeting(callback: CallbackQuery, bot: Bot, db: Database, cfg: Conf
     user, message, newcomer = callback.from_user, callback.message, int(newcomer)
     if choice == "cadeau":
         if user.id != newcomer:
-            await callback.answer("C'est son cadeau. Toi, tu peux dire bonjour.")
+            await callback.answer("C'est son cadeau.")
             return
         await callback.answer(await first(user.id, db), show_alert=True)
-        rules = duo("Et je fais quoi, moi ?", "Feur. Voilà, tu connais la règle : quand quelqu'un dit « quoi », sois plus rapide que moi.")
-        await whisper_to(bot, message.chat.id, user.id, f"{rules}\n\nLe reste est dans /help, sans déranger personne.", ALBUM)
+        await whisper_to(bot, message.chat.id, user.id, "On dit « quoi » ? Réponds « feur » avant moi. Le reste : /menu", ALBUM)
         return
     if user.id == newcomer:
-        await callback.answer("Te saluer toi-même ? Ça commence fort.")
+        await callback.answer("Te saluer toi-même ?")
         return
     if len(_greeted) > 50:
         _greeted.clear()
@@ -196,10 +208,7 @@ async def cmd_welcome(message: Message, command: CommandObject, bot: Bot, db: Da
 
     if site_managed() and keyword not in ("", "list", "liste", "nomedia"):
         await message.reply(
-            "✏️ Les textes de bienvenue se règlent dans l'admin du site : "
-            f"{escape(site.SITE_URL)}/admin/telegram/chat\n"
-            "Ici : <code>/welcome</code> (aperçu), <code>/welcome list</code>, un média en légende de "
-            "<code>/welcome</code>, <code>/welcome nomedia</code>."
+            f"✏️ Ça se règle sur ton site : {escape(site.SITE_URL)}/admin/telegram/chat"
         )
         return
 

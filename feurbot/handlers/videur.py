@@ -177,7 +177,7 @@ async def check(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
     foreign = _foreign(message, bot)
     if foreign:
         await drop(message)
-        await whisper(message, f"⏳ Tu viens d'arriver : {foreign}, c'est après tes {watched} premiers messages.")
+        await whisper(message, f"⏳ {foreign.capitalize()}, c'est après {watched} messages.")
         log.info("Videur : message de %s retiré (%s)", user.id, foreign)
         return True
 
@@ -192,7 +192,7 @@ async def check(message: Message, bot: Bot, db: Database, cfg: Config) -> bool:
         verdict = decide(category, sure, clues, await value(db, "videur_niveau"))
     if verdict is None:
         return False
-    await _act(message, text, verdict, f"{category} · sûr à {sure} %" if category else "sans avis de l'IA", [why, *clues], bot, db, cfg)
+    await _act(message, text, verdict, f"{category} · {sure} %" if category else "sans IA", [why, *clues], bot, db, cfg)
     return verdict != "signale"
 
 
@@ -209,18 +209,18 @@ async def _act(message: Message, text: str, verdict: str, title: str, why: list[
     if db.is_recent(user.id):
         why = [*why, "compte récent"]
     if verdict == "mute":
-        outcome = await _mute(message, f"videur : {title.split(' ')[0]}", "🔇 Ton message ressemble à de la pub. L'équipe vérifie.", bot, db, cfg)
+        outcome = await _mute(message, f"videur : {title.split(' ')[0]}", "🔇 Ça ressemble à de la pub. L'équipe vérifie.", bot, db, cfg)
         buttons = (("ban", "free"),)
     elif verdict == "retire":
-        outcome, buttons = "🗑 Retiré, sans sanction : à toi de voir", (("mute24", "ban"), ("trust",))
-        await whisper(message, "⏳ Ton message attend l'avis de l'équipe. Tu peux continuer à écrire.")
+        outcome, buttons = "🗑 Retiré : à toi de voir", (("mute24", "ban"), ("trust",))
+        await whisper(message, "⏳ Ton message attend l'avis de l'équipe.")
     else:
         outcome = f'👀 <a href="{message_link(cfg.chat_id, message.message_id)}">Laissé en place</a> : à toi de voir'
         buttons = (("del", "mute24"), ("ban", "trust"))
     log.info("Videur : %s, %s (%s)", user.id, verdict, title)
     await alert(
-        f"<b>🕵️ Videur</b> · {title}\n👤 {Target.from_user(user).label}\n<blockquote>{escape(shorten(text, 500))}</blockquote>\n"
-        f"{escape(' · '.join(filter(None, why)))}\n{outcome}",
+        f"<b>🕵️ {title.capitalize()}</b> · {Target.from_user(user).label}\n<blockquote>{escape(shorten(text, 200))}</blockquote>\n"
+        f"{escape(next(filter(None, why), ''))}\n{outcome}",
         user.id, message.message_id, buttons, bot, db, cfg,
     )
 
@@ -232,7 +232,7 @@ async def _mute(message: Message, reason: str, told: str, bot: Bot, db: Database
         await apply_sanction("mute", user.id, until, bot, cfg)
     except TelegramAPIError as exc:
         log.warning("Videur : mute de %s impossible (%s)", user.id, exc)
-        return "⚠️ Message retiré, mais mute impossible"
+        return "⚠️ Retiré, mute impossible"
     action_id = await db.add_action("mute", user.id, None, reason, DAY, until, said(message))
     await whisper(message, told, appeal(action_id))
     return "🗑 Retiré · 🔇 24 h"
@@ -250,9 +250,9 @@ async def _defuse(message: Message, text: str, danger: str, new: bool, bot: Bot,
         outcome = await _mute(message, "videur : lien piégé", f"🔇 Message retiré : {escape(danger)}. L'équipe vérifie.", bot, db, cfg)
         buttons = (("ban", "free"),)
     else:
-        await whisper(message, f"🔗 Lien retiré : {escape(danger)}.\nCe n'est pas toi qui l'as envoyé ? Change ton mot de passe Telegram.")
+        await whisper(message, f"🔗 Lien retiré : {escape(danger)}.\nPas toi ? Ferme tes sessions Telegram.")
     await alert(
-        f"<b>🔗 Lien piégé</b>\n👤 {Target.from_user(user).label}\n<blockquote>{escape(shorten(text, 500))}</blockquote>\n{escape(danger).capitalize()}\n{outcome}",
+        f"<b>🔗 Lien piégé</b> · {Target.from_user(user).label}\n<blockquote>{escape(shorten(text, 200))}</blockquote>\n{escape(danger).capitalize()}\n{outcome}",
         user.id, message.message_id, buttons, bot, db, cfg,
     )
 
@@ -277,7 +277,7 @@ async def double(user: User, bot: Bot, db: Database, cfg: Config) -> None:
         row = await db.get_user(admin_id)
         if row and re.sub(r"\W", "", flat(full_name(row["first_name"], row["last_name"]))) == name and not on_cooldown(f"double:{user.id}", DAY):
             await alert(
-                f"<b>👤 Même nom que l'équipe</b>\n👤 {Target.from_user(user).label}\nIl s'appelle comme {Target.from_row(row).label}.",
+                f"<b>👤 Faux admin ?</b> {Target.from_user(user).label}\nMême nom que {Target.from_row(row).mention}.",
                 user.id, 0, (("mute24", "ban"), ("ok",)), bot, db, cfg,
             )
             return

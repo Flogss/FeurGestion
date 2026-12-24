@@ -660,6 +660,21 @@ class Database:
         await self.conn.commit()
         return cur.rowcount > 0
 
+    async def muted_now(self) -> list[aiosqlite.Row]:
+        """Qui est muet en ce moment, la fin la plus proche d'abord. Les « une minute » des jeux ne comptent pas."""
+        async with self.conn.execute(
+            "SELECT a.* FROM actions a JOIN (SELECT MAX(id) AS id FROM actions WHERE action IN ('mute', 'unmute', 'ban', 'unban') GROUP BY user_id) "
+            "USING (id) WHERE a.action = 'mute' AND (a.until IS NULL OR a.until > ?) ORDER BY a.until IS NULL, a.until", (int(time.time()),),
+        ) as cur:
+            return list(await cur.fetchall())
+
+    async def moves(self, days: int) -> dict[str, int]:
+        """Ce qui s'est passé en `days` jours : action -> combien de fois."""
+        async with self.conn.execute(
+            "SELECT action, COUNT(*) AS n FROM actions WHERE created_at >= ? GROUP BY action", (int(time.time()) - days * 86400,),
+        ) as cur:
+            return {row["action"]: row["n"] for row in await cur.fetchall()}
+
     # --- Notes ---
 
     async def save_snippet(
@@ -793,11 +808,6 @@ class Database:
     async def owned(self, user_id: int) -> dict[str, int]:
         async with self.conn.execute("SELECT name, count FROM collection WHERE user_id = ?", (user_id,)) as cur:
             return {row["name"]: row["count"] for row in await cur.fetchall()}
-
-    async def found(self) -> set[str]:
-        """Les personnages que le groupe a déjà trouvés, tous ensemble."""
-        async with self.conn.execute("SELECT DISTINCT name FROM collection") as cur:
-            return {row["name"] for row in await cur.fetchall()}
 
     # --- Succès ---
 
