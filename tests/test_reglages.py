@@ -162,8 +162,8 @@ async def test_repliques(w):
     await w.say(modo, "/replique")
     assert "Réponds /replique" in w.whispers(modo)[0]
     for line, answer in (
-        ("Feur, <b>évidemment</b>", "Retenue"), ("feur, <b>evidemment</b>", "Déjà"), ("a" * (repliques.LONGEST + 1), "Trop long"),
-        ("va sur exemple.fr", "Ni lien"), ("salut @quelqu", "Ni lien"),
+        ("Feur, <b>évidemment</b>", "Retenue"), ("feur, <b>evi\u202edemment</b>", "Déjà"), ("a" * (repliques.LONGEST + 1), "Trop long"),
+        ("va sur exemple.fr", "Ni lien"), ("salut @quelqu", "Ni lien"), ("9-9 😂", "un mot"),
     ):
         await w.say(modo, f"/replique {line}")
         assert answer in w.whispers(modo)[0], line

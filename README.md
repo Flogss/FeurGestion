@@ -74,7 +74,7 @@ Les choix de la V3 et ce qui a changé : [`docs/v3.md`](docs/v3.md).
 
 Groq, gratuit, clé dans `GROQ_API_KEY`. Sans clé, tout le reste marche.
 
-- Conversation et videur : `qwen/qwen3.8-27b`. Résumé, procès et vannes : `openai/gpt-oss-120b`, puis `openai/gpt-oss-20b` en secours.
+- Conversation, procès et videur : `qwen/qwen3.8-27b`. Résumé et vannes : `openai/gpt-oss-120b`, puis `openai/gpt-oss-20b` en secours.
 - Une part du quota est réservée au videur : bavarder ne le désarme pas.
 - Les messages gardés pour le contexte (texte seulement) sont effacés au bout de 48 h. Les liens et les `@` d'une réponse sont neutralisés.
 

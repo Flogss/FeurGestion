@@ -1,6 +1,7 @@
 """/replique : une bonne phrase du groupe devient une réponse du bot à « quoi ». L'équipe choisit, l'admin voit tout passer."""
 
 import hashlib
+import unicodedata
 from html import escape
 
 from aiogram import Bot, F, Router
@@ -41,12 +42,14 @@ async def view(db: Database, admin: bool) -> tuple[str, InlineKeyboardMarkup | N
 async def cmd_line(message: Message, command: CommandObject, bot: Bot, db: Database, cfg: Config) -> None:
     reply = message.reply_to_message
     text = only_ours(" ".join((command.args or (reply and (reply.text or reply.caption)) or "").split())).strip()
+    text = "".join(ch for ch in text if ch == "\u200d" or unicodedata.category(ch) != "Cf")  # ni caractère invisible, ni texte à l'envers
     if not text:
         await whisper(message, *await view(db, message.from_user.id in cfg.admin_ids))
         return
     key, known = hashlib.sha1(fold(text).encode()).hexdigest()[:10], await db.list_snippets("replique")
     refusal = (
-        f"Trop long : {LONGEST} signes au plus." if len(text) > LONGEST
+        "Il faut au moins un mot." if not any(map(str.isalpha, text))
+        else f"Trop long : {LONGEST} signes au plus." if len(text) > LONGEST
         else "Ni lien, ni @." if LINK_RE.search(text) or "@" in text
         else "Déjà dans la liste." if any(row["name"] == key for row in known)
         else f"{MOST} répliques, c'est plein." if len(known) >= MOST
